@@ -51,10 +51,21 @@ function errorMessage(cause: unknown): string {
   return String(cause);
 }
 
-/** What the theme (not this plugin) resolves a token to right now. */
-function themeValue(token: string): string {
+/**
+ * What the theme (not this plugin) resolves a token to right now: the
+ * overlay's <style> is emptied for the read and restored in the same frame,
+ * so a value this plugin set never shows up as the "theme default".
+ */
+function themeValue(token: string, pluginId: string): string {
   if (typeof document === "undefined") return "";
-  return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  const style = document.head.querySelector<HTMLStyleElement>(`style[data-bb-plugin="${pluginId}"]`);
+  const css = style?.textContent ?? "";
+  if (style) style.textContent = "";
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  } finally {
+    if (style) style.textContent = css;
+  }
 }
 
 function firstFamily(list: string): string {
@@ -135,19 +146,20 @@ function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
 
 interface RolePanelProps {
   role: Role;
+  pluginId: string;
   current: Typography;
   installed: readonly string[] | null;
   onChange(patch: Partial<Typography>): void;
 }
 
-function RolePanel({ role, current, installed, onChange }: RolePanelProps) {
-  const themeFamily = useMemo(() => firstFamily(themeValue(role.token)), [role.token, current[role.fontKey]]);
+function RolePanel({ role, pluginId, current, installed, onChange }: RolePanelProps) {
+  const themeFamily = useMemo(() => firstFamily(themeValue(role.token, pluginId)), [role.token, pluginId]);
   const themePx = useMemo(() => {
     if (role.sizeKey !== "uiSize" || typeof document === "undefined") return role.sizeKey === "codeSize" ? 12 : null;
     const rootPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const px = toPx(themeValue(BASE_TEXT_TOKEN), rootPx);
+    const px = toPx(themeValue(BASE_TEXT_TOKEN, pluginId), rootPx);
     return px === null ? null : Math.round(px * 10) / 10;
-  }, [role.sizeKey, current[role.sizeKey ?? "uiSize"]]);
+  }, [role.sizeKey, pluginId]);
   const specimenStyle = { fontFamily: `var(${role.token})` } as const;
 
   return (
@@ -304,7 +316,7 @@ export function TypographySettings() {
         </TabsList>
         {ROLES.map((item) => (
           <TabsContent key={item.id} value={item.id} className="pt-4">
-            <RolePanel role={item} current={current} installed={catalog?.families ?? null} onChange={update} />
+            <RolePanel role={item} pluginId={pluginId} current={current} installed={catalog?.families ?? null} onChange={update} />
           </TabsContent>
         ))}
       </Tabs>

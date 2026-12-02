@@ -18,7 +18,6 @@ export const GENERIC_OPTIONS: Record<"sans-serif" | "monospace", readonly string
 };
 
 const CODE_SUGGESTIONS = [
-  "SF Mono",
   "Menlo",
   "Monaco",
   "JetBrains Mono",
@@ -34,10 +33,24 @@ const CODE_SUGGESTIONS = [
   "Ubuntu Mono",
 ] as const;
 
+/** Web fonts bb ships and loads itself (apps/app/src/app.css imports @fontsource-variable/inter). */
+export const BUNDLED_FAMILIES: readonly string[] = ["Inter Variable"];
+
+/** Why a generic family is worth picking; shown under the option. */
+export const GENERIC_NOTES: Record<string, string> = {
+  "system-ui": "The operating system's interface font (San Francisco on macOS, Segoe UI on Windows)",
+  "ui-sans-serif": "The operating system's sans-serif font",
+  "sans-serif": "The browser's default sans-serif font",
+  "ui-monospace": "The operating system's monospace font (SF Mono on macOS, Cascadia on Windows)",
+  monospace: "The browser's default monospace font",
+};
+
+// Apple's San Francisco faces are reachable only through system-ui /
+// ui-monospace, never by name, so they are not suggested here.
 export const SUGGESTED_FAMILIES: Record<RoleId, readonly string[]> = {
   ui: [
+    "Inter Variable",
     "Inter",
-    "SF Pro Text",
     "Helvetica Neue",
     "Geist",
     "IBM Plex Sans",
@@ -58,7 +71,7 @@ export const SUGGESTED_FAMILIES: Record<RoleId, readonly string[]> = {
   ],
 };
 
-export type Availability = "installed" | "missing" | "unknown";
+export type Availability = "installed" | "bundled" | "missing" | "unknown";
 
 export interface FontOption {
   family: string;
@@ -157,9 +170,14 @@ function measure(font: string, text: string): number | null {
   return Number.isFinite(width) && width > 0 ? width : null;
 }
 
+export function isBundledFamily(family: string): boolean {
+  return BUNDLED_FAMILIES.some((bundled) => sameFamily(bundled, family));
+}
+
 export function detectAvailability(family: string): Availability {
   const name = family.trim();
   if (name === "" || name.includes(",")) return "unknown";
+  if (isBundledFamily(name)) return "bundled";
   const cached = availabilityCache.get(name);
   if (cached !== undefined) return cached;
   const probe = `"${name.replace(/"/g, "")}"`;

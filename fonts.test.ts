@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BUNDLED_FAMILIES,
+  GENERIC_NOTES,
   GENERIC_OPTIONS,
   SUGGESTED_FAMILIES,
   buildOptions,
@@ -75,10 +77,25 @@ describe("curated lists", () => {
 });
 
 describe("measurement without a canvas", () => {
-  it("reports unknown instead of guessing", () => {
+  it("reports unknown instead of guessing, except for fonts bb bundles", () => {
     expect(detectAvailability("Inter")).toBe("unknown");
     expect(detectAvailability("")).toBe("unknown");
     expect(detectMonospace("Inter")).toBeNull();
+    expect(detectAvailability("inter variable")).toBe("bundled");
+    expect(BUNDLED_FAMILIES).toEqual(["Inter Variable"]);
+  });
+});
+
+describe("suggestions", () => {
+  it("lead with bb's bundled font, skip Apple-only names, and explain every generic family", () => {
+    expect(SUGGESTED_FAMILIES.ui[0]).toBe("Inter Variable");
+    for (const families of Object.values(SUGGESTED_FAMILIES)) {
+      expect(families).not.toContain("SF Pro Text");
+      expect(families).not.toContain("SF Mono");
+    }
+    for (const families of Object.values(GENERIC_OPTIONS)) {
+      for (const family of families) expect(GENERIC_NOTES[family]).toBeTruthy();
+    }
   });
 });
 

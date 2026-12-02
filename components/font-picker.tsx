@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { GENERIC_OPTIONS, SUGGESTED_FAMILIES, buildOptions, detectAvailability, detectMonospace, type FontOption } from "../fonts";
+import { GENERIC_NOTES, GENERIC_OPTIONS, SUGGESTED_FAMILIES, buildOptions, detectAvailability, detectMonospace, type FontOption } from "../fonts";
 import type { Role } from "../typography";
 
 interface FontPickerProps {
@@ -84,6 +84,8 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
       ? `Theme default · ${themeFamily || "inherited"}`
       : availability === "installed"
         ? "Installed on this device"
+        : availability === "bundled"
+          ? "Bundled with bb, available everywhere"
         : availability === "missing"
           ? "Not installed on this device; the fallback shows instead"
           : "Type a family name, or choose from the list";
@@ -170,12 +172,16 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => select(option)}
                   >
-                    <span className="min-w-0 flex-1 truncate" style={optionStyle(option, role.generic)}>
-                      {optionLabel(option)}
+                    <span className="min-w-0 flex-1 truncate">
+                      <span style={optionStyle(option, role.generic)}>{optionLabel(option)}</span>
+                      {option.kind === "generic" && GENERIC_NOTES[option.family] ? (
+                        <span className="block truncate text-xs text-muted-foreground">{GENERIC_NOTES[option.family]}</span>
+                      ) : null}
                     </span>
                     {option.kind === "theme" ? <span className="text-xs text-muted-foreground">{themeFamily}</span> : null}
                     {option.monospace === true && option.kind === "installed" ? <Badge variant="outline">mono</Badge> : null}
                     {option.availability === "installed" && option.kind !== "installed" ? <Badge variant="secondary">installed</Badge> : null}
+                    {option.availability === "bundled" ? <Badge variant="secondary">bundled with bb</Badge> : null}
                     {option.availability === "missing" ? <Badge variant="outline">not installed</Badge> : null}
                     {selected ? <span aria-hidden className="text-xs">✓</span> : null}
                   </div>

@@ -169,6 +169,17 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
   with a canvas (width against the bare generic fallback); monospace is
   detected by comparing `i` and `m` advances. Both report "unknown" where a
   canvas is missing (jsdom), so the UI hides the badges instead of guessing.
+  Verified 2026-12-02 in headless Chromium against `system_profiler
+  SPFontsDataType`: 18 of 18 names agreed (Helvetica Neue, Menlo, Monaco,
+  Georgia, Arial, Courier New installed; Inter, Geist, JetBrains Mono, SF Pro
+  Text, SF Mono, a fake name absent). `document.fonts.check()` returned true
+  for every name, including the fake one, so it is not used. Apple's San
+  Francisco faces are only reachable as `system-ui` / `ui-monospace`, never
+  by name, so they are not suggested; bb's bundled Inter is the web font
+  "Inter Variable" (`@fontsource-variable/inter`), listed as "bundled with bb".
+- **Theme default label** reads the token with the overlay's `<style>` emptied
+  for the read (same frame, no repaint), so a value this plugin set never
+  shows up as the theme's own font.
 - **Storage** is one kv row; the overlay seeds from a per-window cache
   (`<pluginId>:typography`), loads over RPC, re-fetches after a realtime
   reconnect, and re-applies on the coarse-pointer media query and on theme
