@@ -6,8 +6,8 @@ description: Change bb's interface, code and terminal font families and text siz
 # Tiger Typography
 
 The plugin layers typography on top of whatever color theme is active. People
-edit it in Settings → Installed plugins → Tiger Typography (a picker per role
-with a live preview); agents use the CLI. A saved value applies in every open
+edit it on the Typography page behind the plugin's icon in bb's left navigation
+(a picker per role with a live preview); agents use the CLI. A saved value applies in every open
 bb window at once; an empty value keeps the theme's own typography.
 
 ```sh

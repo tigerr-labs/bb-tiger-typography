@@ -10,7 +10,10 @@
     "name": "Tiger Typography",
     "description": "Set bb's interface, code and terminal fonts and text sizes on top of any color theme.",
     "branding": {
-      "icon": "./assets/icon.svg"
+      "icon": "./assets/icon.svg",
+      "experimental_icons": {
+        "type": "./assets/icon.svg"
+      }
     },
     "server": "./server.ts",
     "app": "./app.tsx"

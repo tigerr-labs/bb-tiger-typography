@@ -2,6 +2,8 @@ Pick the fonts and text sizes bb uses, see where each one lands before you save,
 
 ## What you get
 
+- **A Typography page in the sidebar**, behind the plugin's icon, so fonts are
+  one click away.
 - **One tab per role**: Interface, Code and Terminal. Each has a font picker,
   a map of the bb window with the affected areas highlighted, the list of what
   changes, and a specimen in the chosen font.

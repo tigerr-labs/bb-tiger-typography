@@ -19,7 +19,11 @@ Plugin id: `tiger-typography`.
   (`typography_get` / `typography_set`), a realtime signal after every write,
   and the `bb tiger-typography` CLI.
 - `app.tsx` — frontend entry: `experimental_appOverlay` keeps one `<style>` per
-  window; two `settingsSection`s mount the editor and the preview.
+  window; `navPanel` puts the Typography page behind the plugin's icon in the
+  left navigation; a `settingsSection` on the plugin's settings page shows the
+  current values and opens that page.
+- `components/typography-page.tsx` — the Typography page: editor + preview.
+- `components/typography-overview.tsx` — the settings-page summary and button.
 - `components/typography-settings.tsx` — the editor (tabs per role, picker,
   size slider, app map, chips, specimen, save bar).
 - `components/font-picker.tsx`, `components/app-map.tsx`,
@@ -45,7 +49,8 @@ bb plugin install .    # register this directory in place (once)
 npm run dev            # bb plugin dev: rebuild + reload on every save
 ```
 
-Then open Settings → Installed plugins → **Tiger Typography**, or from a shell:
+Then click **Typography** in the left navigation (or Settings → Installed
+plugins → **Tiger Typography** → Open Typography), or from a shell:
 
 ```sh
 bb tiger-typography show
@@ -72,6 +77,9 @@ matches the bb you run; `bb plugin types` repins it.
 
 ## Conventions
 
+- The nav panel's `icon` is the plugin's own glyph, declared once in
+  `package.json` under `bb.branding.experimental_icons` and referenced as
+  `tiger-typography/type`; the plugin id is part of the name.
 - Frontend imports come from `@get-bb/plugin-sdk/app`. React, the portal radix
   families and `sonner` are shimmed by the host: keep them type-only in
   `devDependencies`. Non-portal radix (`tabs`, `slider`, `label`) bundles, so

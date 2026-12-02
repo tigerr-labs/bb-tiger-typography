@@ -5,9 +5,12 @@
 //   renders nothing; it loads the saved Typography over RPC, follows writes
 //   through the realtime signal, and keeps one <style> in <head> whose rules
 //   override bb's typography tokens with `draft ?? saved` from store.ts, so an
-//   edit in Settings previews everywhere in this window before it is saved.
-// - `settingsSection` "fonts": the editor (components/typography-settings.tsx).
-// - `settingsSection` "preview": bb's own renderers under the live values.
+//   edit on the Typography page previews everywhere in this window before it
+//   is saved.
+// - `navPanel` "typography": the Typography page behind the plugin's icon in
+//   the left navigation (components/typography-page.tsx: editor + preview).
+// - `settingsSection` "overview": the plugin's settings page shows the current
+//   values and a button to that page.
 import { useCallback, useEffect, useRef } from "react";
 import {
   definePluginApp,
@@ -17,10 +20,10 @@ import {
   useRpc,
 } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import { TypographyPreview } from "./components/typography-preview";
-import { TypographySettings } from "./components/typography-settings";
+import { TypographyOverview } from "./components/typography-overview";
+import { TypographyPage } from "./components/typography-page";
 import { getTypographySnapshot, setSavedTypography, useTypographySnapshot } from "./store";
-import { COARSE_QUERY, THEME_TOKENS, TYPOGRAPHY_CHANNEL, buildTypographyCss, normalizeTypography } from "./typography";
+import { COARSE_QUERY, PANEL_PATH, THEME_TOKENS, TYPOGRAPHY_CHANNEL, buildTypographyCss, normalizeTypography } from "./typography";
 
 /** bb's own theme <style>; its content changes when the palette changes. */
 const APP_THEME_STYLE_ID = "bb-app-theme";
@@ -138,16 +141,19 @@ function TypographyStyles() {
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "styles", component: TypographyStyles });
-  app.slots.settingsSection({
-    id: "fonts",
-    title: "Fonts and sizes",
-    description: "Pick a font for each part of bb. Changes preview in this window until you save them.",
-    component: TypographySettings,
+  app.slots.navPanel({
+    id: "typography",
+    title: "Typography",
+    // The plugin's own glyph, declared in package.json under
+    // bb.branding.experimental_icons; a built-in name such as "TextWrap" works too.
+    icon: "tiger-typography/type",
+    path: PANEL_PATH,
+    component: TypographyPage,
   });
   app.slots.settingsSection({
-    id: "preview",
-    title: "Preview",
-    description: "bb's own renderers, drawn with the values above.",
-    component: TypographyPreview,
+    id: "overview",
+    title: "Typography",
+    description: "Fonts and sizes are edited on the Typography page in the sidebar.",
+    component: TypographyOverview,
   });
 });

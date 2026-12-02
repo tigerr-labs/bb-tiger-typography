@@ -42,6 +42,9 @@ export const EMPTY_TYPOGRAPHY: Typography = {
 /** Realtime channel the server publishes after every write; the payload is the stored Typography. */
 export const TYPOGRAPHY_CHANNEL = "typography-changed";
 
+/** URL segment of the Typography page: /plugins/tiger-typography/typography. */
+export const PANEL_PATH = "typography";
+
 export const SIZE_LIMITS = { min: 8, max: 32, step: 0.5 } as const;
 
 /** bb's text-size tokens; `--text-sm` is the desktop body size the others scale against. */

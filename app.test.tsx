@@ -7,9 +7,9 @@ import { EMPTY_TYPOGRAPHY, TYPOGRAPHY_CHANNEL } from "./typography";
 
 const app = await loadPluginApp(() => import("./app"));
 const overlay = app.appOverlays[0];
-const editor = app.settingsSections.find((section) => section.id === "fonts");
-const preview = app.settingsSections.find((section) => section.id === "preview");
-if (!overlay || !editor || !preview) throw new Error("registrations missing");
+const panel = app.navPanels[0];
+const overview = app.settingsSections.find((section) => section.id === "overview");
+if (!overlay || !panel || !overview) throw new Error("registrations missing");
 
 const PLUGIN_ID = "tiger-typography";
 const SAVED = { ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", codeSize: 12 };
@@ -18,6 +18,17 @@ const styleText = () => styleElement()?.textContent ?? "";
 
 function mount(registration: Parameters<typeof renderSlot>[0], saved = SAVED): RenderedSlot {
   return renderSlot(registration, {}, {
+    pluginId: PLUGIN_ID,
+    rpc: {
+      typography_get: () => saved,
+      typography_set: (input: unknown) => input,
+    },
+  });
+}
+
+/** The Typography page, rendered at its route root. */
+function mountPage(saved = SAVED): RenderedSlot {
+  return renderSlot(panel, { subPath: "" }, {
     pluginId: PLUGIN_ID,
     rpc: {
       typography_get: () => saved,
@@ -45,10 +56,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("registration", () => {
-  it("registers the style overlay and two settings sections under stable ids", () => {
+  it("registers the style overlay, the Typography page, and the settings overview under stable ids", () => {
     expect(overlay.id).toBe("styles");
-    expect(editor.title).toBe("Fonts and sizes");
-    expect(preview.title).toBe("Preview");
+    expect(panel).toMatchObject({ id: "typography", title: "Typography", path: "typography", icon: "tiger-typography/type" });
+    expect(overview.title).toBe("Typography");
   });
 });
 
@@ -81,9 +92,11 @@ describe("TypographyStyles overlay", () => {
   });
 });
 
-describe("TypographySettings editor", () => {
-  it("shows the roles with what each one affects and marks customized roles", async () => {
-    const slot = mount(editor);
+describe("Typography page", () => {
+  it("shows the editor and the preview, with what each role affects and customized roles marked", async () => {
+    const slot = mountPage();
+    expect(slot.getByRole("heading", { name: "Fonts and sizes" })).toBeTruthy();
+    expect(slot.getByRole("heading", { name: "Preview" })).toBeTruthy();
     await slot.findByText("All changes saved");
     const tabs = slot.getAllByRole("tab");
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Interface", "Code", "Terminal"]);
@@ -99,7 +112,7 @@ describe("TypographySettings editor", () => {
   it("previews a picked font in the window at once, then saves it over rpc", async () => {
     const styles = mount(overlay);
     await waitFor(() => expect(styleText()).toContain("Inter Display"));
-    const slot = mount(editor);
+    const slot = mountPage();
     await slot.findByText("All changes saved");
 
     const input = slot.getByRole("combobox", { name: "Interface font" });
@@ -126,7 +139,7 @@ describe("TypographySettings editor", () => {
   it("discards a draft and reverts the window, and clears the draft on unmount", async () => {
     const styles = mount(overlay);
     await waitFor(() => expect(styleText()).toContain("Inter Display"));
-    const slot = mount(editor);
+    const slot = mountPage();
     await slot.findByText("All changes saved");
 
     // Radix tabs activate on mouse down, not click.
@@ -151,9 +164,23 @@ describe("TypographySettings editor", () => {
   });
 
   it("explains when installed fonts cannot be listed", async () => {
-    const slot = mount(editor);
+    const slot = mountPage();
     await slot.findByText(/cannot list installed fonts/i);
     expect(slot.queryByRole("button", { name: /installed fonts/i })).toBeNull();
+    slot.lifecycle.unmount();
+  });
+});
+
+describe("settings overview", () => {
+  it("lists the saved values per role and opens the Typography page", async () => {
+    const slot = mount(overview);
+    await slot.findByText("Inter Display");
+    expect(slot.getAllByRole("term").map((term) => term.textContent)).toEqual(["Interface", "Code", "Terminal"]);
+    expect(slot.getByText("· 12 px")).toBeTruthy();
+    expect(slot.getAllByText("Theme default")).toHaveLength(2);
+
+    fireEvent.click(slot.getByRole("button", { name: "Open Typography" }));
+    expect(slot.inspection.navigateCalls).toEqual([{ method: "toPluginPanel", path: "typography", options: undefined }]);
     slot.lifecycle.unmount();
   });
 });

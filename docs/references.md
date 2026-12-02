@@ -64,7 +64,10 @@ the community typography plugins fill.
 | `bb.settings.define` + `useSettings()` | server + frontend | the host-rendered form on the plugin page, `bb plugin config`, live values in every window | **no** — the form would sit above the editor and duplicate it (see Decisions) |
 | `bb.storage.kv` + `bb.rpc` + `bb.realtime` | server + frontend | plugin-owned record, typed RPC (`defineRpcContract` + zod), an ephemeral signal every window follows | **yes** — `typography_get` / `typography_set`, `typography-changed` |
 | `useSdk().plugins.updateSettings` | frontend | writes declared settings from plugin UI (what the host form calls) | no (no declared settings) |
-| `app.slots.settingsSection` | React | sections under the (here absent) host form; a plugin with sections gets a Settings page | **yes** — `fonts` (editor) and `preview` |
+| `app.slots.navPanel` | React, routed | a page at `/plugins/<id>/<path>` with its own rail destination; bb draws the title bar from `icon` + `title`; the body is the component's, no host padding | **yes** — `typography`: editor + preview |
+| `bb.branding.experimental_icons` (manifest) | static | the plugin's own SVG glyphs, referenced as `<pluginId>/<name>` wherever a BB icon name is accepted; a resolved name beats plugin branding in navigation | **yes** — `tiger-typography/type` is the rail icon |
+| `app.slots.settingsSection` | React | sections under the (here absent) host form; a plugin with sections gets a Settings page | **yes** — `overview`: current values + "Open Typography" |
+| `useBbNavigate().toPluginPanel(path)` | frontend | navigate to a nav panel from plugin UI | **yes** — the overview button |
 | `bb.cli.register` | CLI | `bb tiger-typography show|set|unset|reset`, what the skill and agents use | **yes** |
 | `skills/<name>/SKILL.md` | agent | how an agent changes the values for the user | **yes** |
 | `window.queryLocalFonts()` | browser | Chromium's Local Font Access API; needs a user gesture and a secure context; desktop bb's main window has no permission handler, so Electron grants it | **yes** — "Load installed fonts" |
@@ -152,6 +155,11 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
 
 ## Decisions and known limits in this setup
 
+- **Sidebar page over settings page.** The editor and preview live on a
+  `navPanel` ("Typography" in the left navigation, plugin glyph). The plugin's
+  settings page keeps a summary and a button, so bb's convention (every plugin
+  has a settings page) still holds. Theme Preview, Tasks and Docs use the same
+  page shape: outer scroll region, `max-w-3xl` column, `px-4 md:px-5`.
 - **Editor over form.** Three tabs (Interface, Code, Terminal), each with a
   combobox (installed fonts, suggestions with an installed/not-installed
   badge, generic families, free text), a size slider where bb exposes a size,
