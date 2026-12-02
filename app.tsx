@@ -1,29 +1,26 @@
 // Tiger Typography — frontend entry.
 //
-// Two registrations:
+// Three registrations:
 // - `experimental_appOverlay` mounts TypographyStyles once per app window. It
-//   renders nothing; it reads the plugin settings with `useSettings()` and
-//   keeps one <style> in <head> whose rules override bb's typography tokens.
-//   An overlay is used instead of a content script because content scripts
-//   have no React context, so they cannot read settings (see docs/references.md).
-// - `settingsSection` adds a Preview under the settings form, drawn with bb's
-//   own Markdown and source renderers, so a change is visible before leaving
-//   the page.
-import { useEffect, useMemo, useRef } from "react";
+//   renders nothing; it loads the saved Typography over RPC, follows writes
+//   through the realtime signal, and keeps one <style> in <head> whose rules
+//   override bb's typography tokens with `draft ?? saved` from store.ts, so an
+//   edit in Settings previews everywhere in this window before it is saved.
+// - `settingsSection` "fonts": the editor (components/typography-settings.tsx).
+// - `settingsSection` "preview": bb's own renderers under the live values.
+import { useCallback, useEffect, useRef } from "react";
 import {
-  Markdown,
   definePluginApp,
-  experimental_SourceCode as SourceCode,
   experimental_usePluginId,
-  useSettings,
+  useRealtime,
+  useRealtimeConnectionState,
+  useRpc,
 } from "@get-bb/plugin-sdk/app";
-import {
-  COARSE_QUERY,
-  THEME_TOKENS,
-  buildTypographyCss,
-  pickSettings,
-  type TypographySettings,
-} from "./typography";
+import type { rpcContract } from "./server";
+import { TypographyPreview } from "./components/typography-preview";
+import { TypographySettings } from "./components/typography-settings";
+import { getTypographySnapshot, setSavedTypography, useTypographySnapshot } from "./store";
+import { COARSE_QUERY, THEME_TOKENS, TYPOGRAPHY_CHANNEL, buildTypographyCss, normalizeTypography } from "./typography";
 
 /** bb's own theme <style>; its content changes when the palette changes. */
 const APP_THEME_STYLE_ID = "bb-app-theme";
@@ -55,22 +52,47 @@ function readThemeTokens(style: HTMLStyleElement): { tokens: Record<string, stri
 
 function TypographyStyles() {
   const pluginId = experimental_usePluginId();
-  const { values, isLoading } = useSettings();
+  const rpc = useRpc<typeof rpcContract>();
+  const connection = useRealtimeConnectionState();
+  const { saved, draft } = useTypographySnapshot();
+  const cacheKey = `${pluginId}:typography`;
   const styleRef = useRef<HTMLStyleElement | null>(null);
 
-  // While settings load, reuse the last applied values so a new window does
-  // not flash the theme typography first. Keyed by plugin id so a copy of
-  // this plugin under another package name keeps its own cache.
-  const cacheKey = `${pluginId}:typography`;
-  const settingsJson = isLoading ? readCache(cacheKey) : JSON.stringify(pickSettings(values ?? {}));
-  const settings = useMemo<TypographySettings | null>(() => {
-    if (settingsJson === null) return null;
+  // Seed from the last values this window applied so a new window does not
+  // flash the theme typography while the server answers.
+  useEffect(() => {
+    if (getTypographySnapshot().saved !== null) return;
+    const cached = readCache(cacheKey);
+    if (cached === null) return;
     try {
-      return JSON.parse(settingsJson) as TypographySettings;
+      setSavedTypography(normalizeTypography(JSON.parse(cached)));
     } catch {
-      return null;
+      // Ignore a corrupt cache; the RPC result replaces it.
     }
-  }, [settingsJson]);
+  }, [cacheKey]);
+
+  const refetch = useCallback(() => {
+    rpc.call("typography_get").then(
+      (value) => setSavedTypography(normalizeTypography(value)),
+      () => {
+        // Keep the cached or current values; the next signal or reconnect retries.
+      },
+    );
+  }, [rpc]);
+  useEffect(refetch, [refetch]);
+
+  // Signals are not replayed, so reconcile after every reconnect (not the first connection).
+  const wasConnected = useRef(false);
+  useEffect(() => {
+    if (connection !== "connected") return;
+    if (wasConnected.current) refetch();
+    wasConnected.current = true;
+  }, [connection, refetch]);
+  useRealtime(TYPOGRAPHY_CHANNEL, (payload) => setSavedTypography(normalizeTypography(payload)));
+
+  useEffect(() => {
+    if (saved !== null) writeCache(cacheKey, JSON.stringify(saved));
+  }, [saved, cacheKey]);
 
   useEffect(() => {
     const style = document.createElement("style");
@@ -83,14 +105,14 @@ function TypographyStyles() {
     };
   }, [pluginId]);
 
+  const effective = draft ?? saved;
   useEffect(() => {
     const style = styleRef.current;
-    if (style === null || settings === null) return;
-    if (!isLoading && settingsJson !== null) writeCache(cacheKey, settingsJson);
+    if (style === null || effective === null) return;
 
     const apply = () => {
       const { tokens, rootPx } = readThemeTokens(style);
-      style.textContent = buildTypographyCss(settings, tokens, rootPx);
+      style.textContent = buildTypographyCss(effective, tokens, rootPx);
     };
     apply();
 
@@ -105,73 +127,27 @@ function TypographyStyles() {
       observer = new MutationObserver(apply);
       observer.observe(themeStyle, { childList: true, characterData: true, subtree: true });
     }
-
     return () => {
       media?.removeEventListener("change", apply);
       observer?.disconnect();
     };
-  }, [settings, settingsJson, isLoading, cacheKey]);
+  }, [effective]);
 
   return null;
-}
-
-const MARKDOWN_SAMPLE = `### Sphinx of black quartz, judge my vow
-
-Pack my box with five dozen **liquor jugs**. The quick brown fox jumps over the lazy dog; *waltz, bad nymph,* for quick jigs vex. Call \`buildTypographyCss()\` with **\`inline code\`** too.
-
-- Numerals 0123456789 and punctuation (a) [b] {c} "d" 'e'
-- Ambiguous shapes: Il1| O0o rn m
-
-\`\`\`ts
-const ratio = width / height; // => != === <= >= ->
-\`\`\`
-`;
-
-const CODE_SAMPLE = `export function scale(tokens: Record<string, string>, factor = 1.1) {
-  // ligatures: => != !== <= >= -> |> :: ...
-  const ambiguous = ["Il1|", "O0o", "{[()]}"];
-  return Object.entries(tokens).map(([name, value]) => \`\${name}: calc(\${value} * \${factor})\`);
-}
-`;
-
-function Sample({ label, description, children }: { label: string; description: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <div>
-        <p className="text-sm text-foreground">{label}</p>
-        <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{description}</p>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Preview() {
-  return (
-    <div className="space-y-4 rounded-md border border-border bg-surface-recessed/70 p-3">
-      <Sample label="Chat message" description="Interface font and size; inline code and code blocks use the code font and size.">
-        <div className="rounded-md border border-border bg-background px-3 py-2">
-          <Markdown content={MARKDOWN_SAMPLE} />
-        </div>
-      </Sample>
-      <Sample label="Source viewer" description="Code font and size as used in file previews and diffs.">
-        <div className="overflow-hidden rounded-md border border-border">
-          <SourceCode content={CODE_SAMPLE} path="sample.ts" />
-        </div>
-      </Sample>
-      <p className="text-xs text-muted-foreground">
-        Terminals pick up the terminal font when they open. Fonts must be installed on the device that shows bb.
-      </p>
-    </div>
-  );
 }
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "styles", component: TypographyStyles });
   app.slots.settingsSection({
+    id: "fonts",
+    title: "Fonts and sizes",
+    description: "Pick a font for each part of bb. Changes preview in this window until you save them.",
+    component: TypographySettings,
+  });
+  app.slots.settingsSection({
     id: "preview",
     title: "Preview",
-    description: "Samples update after each saved change.",
-    component: Preview,
+    description: "bb's own renderers, drawn with the values above.",
+    component: TypographyPreview,
   });
 });

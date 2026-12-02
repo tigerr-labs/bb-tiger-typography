@@ -1,0 +1,339 @@
+// The editor: one tab per role (Interface, Code, Terminal). Each tab has the
+// font picker, a size control where bb exposes one, a map of the window with
+// the affected regions lit, the list of what changes, and a specimen. Edits
+// go to the shared draft, which the overlay applies to this window at once;
+// Save writes them to the server, Discard reverts.
+import { useEffect, useMemo, useState } from "react";
+import { experimental_usePluginId, useRpc } from "@get-bb/plugin-sdk/app";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import {
+  classifyFontAccessError,
+  clearCatalog,
+  fontAccessState,
+  loadCatalog,
+  queryInstalledFamilies,
+  saveCatalog,
+  type FontAccessState,
+  type FontCatalog,
+} from "../fonts";
+import type { rpcContract } from "../server";
+import { setDraftTypography, setSavedTypography, useTypographySnapshot } from "../store";
+import {
+  BASE_TEXT_TOKEN,
+  EMPTY_TYPOGRAPHY,
+  ROLES,
+  SIZE_LIMITS,
+  isEmptyTypography,
+  normalizeTypography,
+  toPx,
+  typographyEquals,
+  type Role,
+  type RoleId,
+  type Typography,
+} from "../typography";
+import { AppMap } from "./app-map";
+import { FontPicker } from "./font-picker";
+
+/** The server rejects with a generic message and the field issues underneath; show the first issue. */
+function errorMessage(cause: unknown): string {
+  if (cause instanceof Error) {
+    const issues = (cause as Error & { issues?: Array<{ message?: string }> }).issues;
+    const first = issues?.find((issue) => typeof issue.message === "string")?.message;
+    return first ?? cause.message;
+  }
+  return String(cause);
+}
+
+/** What the theme (not this plugin) resolves a token to right now. */
+function themeValue(token: string): string {
+  if (typeof document === "undefined") return "";
+  return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+}
+
+function firstFamily(list: string): string {
+  const first = list.split(",")[0]?.trim() ?? "";
+  return first.replace(/^["']|["']$/g, "");
+}
+
+interface SizeControlProps {
+  role: Role;
+  value: number | null;
+  themePx: number | null;
+  onChange(value: number | null): void;
+}
+
+function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
+  const fallback = themePx ?? 13;
+  const shown = value ?? fallback;
+  const [text, setText] = useState(String(shown));
+  useEffect(() => {
+    setText(String(shown));
+  }, [shown]);
+
+  const commit = () => {
+    const parsed = Number(text);
+    if (text.trim() !== "" && Number.isFinite(parsed) && parsed >= SIZE_LIMITS.min && parsed <= SIZE_LIMITS.max) {
+      onChange(Math.round(parsed / SIZE_LIMITS.step) * SIZE_LIMITS.step);
+    } else {
+      setText(String(shown));
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={`${role.id}-size`}>{role.title} text size</Label>
+        <span className="text-xs text-muted-foreground">
+          {value === null ? `Theme default${themePx ? ` · ${themePx} px` : ""}` : `${value} px`}
+        </span>
+      </div>
+      <div className="flex items-center gap-3">
+        <Slider
+          aria-label={`${role.title} text size`}
+          min={SIZE_LIMITS.min}
+          max={SIZE_LIMITS.max}
+          step={SIZE_LIMITS.step}
+          value={[shown]}
+          onValueChange={([next]) => {
+            if (next !== undefined) onChange(next);
+          }}
+          className="flex-1"
+        />
+        <div className="flex items-center gap-1">
+          <Input
+            id={`${role.id}-size`}
+            type="number"
+            inputMode="decimal"
+            min={SIZE_LIMITS.min}
+            max={SIZE_LIMITS.max}
+            step={SIZE_LIMITS.step}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+            className="w-20 tabular-nums"
+          />
+          <span className="text-xs text-muted-foreground">px</span>
+        </div>
+        <Button type="button" variant="ghost" size="sm" disabled={value === null} onClick={() => onChange(null)}>
+          Theme
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{role.sizeNote}</p>
+    </div>
+  );
+}
+
+interface RolePanelProps {
+  role: Role;
+  current: Typography;
+  installed: readonly string[] | null;
+  onChange(patch: Partial<Typography>): void;
+}
+
+function RolePanel({ role, current, installed, onChange }: RolePanelProps) {
+  const themeFamily = useMemo(() => firstFamily(themeValue(role.token)), [role.token, current[role.fontKey]]);
+  const themePx = useMemo(() => {
+    if (role.sizeKey !== "uiSize" || typeof document === "undefined") return role.sizeKey === "codeSize" ? 12 : null;
+    const rootPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const px = toPx(themeValue(BASE_TEXT_TOKEN), rootPx);
+    return px === null ? null : Math.round(px * 10) / 10;
+  }, [role.sizeKey, current[role.sizeKey ?? "uiSize"]]);
+  const specimenStyle = { fontFamily: `var(${role.token})` } as const;
+
+  return (
+    <div className="grid gap-5 md:grid-cols-2">
+      <div className="space-y-5">
+        <p className="text-sm text-muted-foreground">{role.summary}</p>
+        <FontPicker
+          role={role}
+          value={current[role.fontKey]}
+          themeFamily={themeFamily}
+          installed={installed}
+          onChange={(value) => onChange({ [role.fontKey]: value })}
+        />
+        {role.sizeKey ? (
+          <SizeControl role={role} value={current[role.sizeKey]} themePx={themePx} onChange={(value) => onChange({ [role.sizeKey as string]: value })} />
+        ) : (
+          <p className="text-xs text-muted-foreground">{role.sizeNote}</p>
+        )}
+      </div>
+      <div className="space-y-3">
+        <AppMap regions={role.regions} roleTitle={role.title} />
+        <div className="flex flex-wrap gap-1.5" aria-label={`What the ${role.title.toLowerCase()} font changes`}>
+          {role.affects.map((item) => (
+            <Badge key={item} variant="secondary">
+              {item}
+            </Badge>
+          ))}
+        </div>
+        <div className="rounded-md border border-border bg-background px-3 py-2">
+          <p className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Specimen</p>
+          {role.id === "ui" ? (
+            <p className="text-sm leading-relaxed text-foreground" style={specimenStyle}>
+              {role.specimen}
+            </p>
+          ) : (
+            <pre className={cn("overflow-x-auto whitespace-pre-wrap text-foreground", role.id === "code" && "font-mono text-sm")} style={role.id === "terminal" ? { ...specimenStyle, fontSize: 12, lineHeight: "18px" } : specimenStyle}>
+              {role.specimen}
+            </pre>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function accessCopy(state: FontAccessState, catalog: FontCatalog | null): { text: string; action: string | null } {
+  switch (state) {
+    case "available":
+      return catalog
+        ? { text: `${catalog.families.length} installed families listed in the pickers.`, action: "Rescan installed fonts" }
+        : { text: "List the fonts installed on this device in the pickers. Names stay in this browser.", action: "Load installed fonts" };
+    case "unsupported":
+      return { text: "This browser cannot list installed fonts. Suggestions, generic families and typed names still work.", action: null };
+    case "insecure":
+      return { text: "Listing installed fonts needs HTTPS or localhost. Suggestions and typed names still work.", action: null };
+    case "denied":
+      return { text: "Font access was denied. Allow it in the browser's site settings, then try again.", action: "Try again" };
+    case "blocked":
+      return { text: "Browser policy blocks font access here. Suggestions and typed names still work.", action: null };
+    default:
+      return { text: "Could not read the installed fonts.", action: "Try again" };
+  }
+}
+
+export function TypographySettings() {
+  const rpc = useRpc<typeof rpcContract>();
+  const pluginId = experimental_usePluginId();
+  const { saved, draft } = useTypographySnapshot();
+  const [role, setRole] = useState<RoleId>("ui");
+  const [status, setStatus] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const catalogKey = `${pluginId}:fonts`;
+  const [catalog, setCatalog] = useState<FontCatalog | null>(() => (typeof window === "undefined" ? null : loadCatalog(catalogKey)));
+  const [access, setAccess] = useState<FontAccessState>(() => fontAccessState());
+  const [scanning, setScanning] = useState(false);
+
+  // The overlay normally loaded the saved values already; cover a settings
+  // page opened before it answered.
+  useEffect(() => {
+    if (saved !== null) return;
+    rpc.call("typography_get").then(
+      (value) => setSavedTypography(normalizeTypography(value)),
+      (cause) => setStatus(`Could not load: ${errorMessage(cause)}`),
+    );
+  }, [saved === null, rpc]);
+
+  // Leaving the page reverts the window to the saved values.
+  useEffect(() => () => setDraftTypography(null), []);
+
+  const base = saved ?? EMPTY_TYPOGRAPHY;
+  const current = draft ?? base;
+  const dirty = draft !== null && !typographyEquals(draft, base);
+
+  const update = (patch: Partial<Typography>) => {
+    const next = normalizeTypography({ ...current, ...patch });
+    setDraftTypography(typographyEquals(next, base) ? null : next);
+    setStatus("");
+  };
+
+  const save = async () => {
+    if (draft === null) return;
+    setSaving(true);
+    try {
+      const stored = await rpc.call("typography_set", draft);
+      setSavedTypography(normalizeTypography(stored));
+      setDraftTypography(null);
+      setStatus("Saved");
+      toast.success("Typography saved");
+    } catch (cause) {
+      setStatus(`Could not save: ${errorMessage(cause)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    setDraftTypography(null);
+    setStatus("Changes discarded");
+  };
+
+  const scan = async () => {
+    setScanning(true);
+    try {
+      const families = await queryInstalledFamilies();
+      setCatalog(saveCatalog(catalogKey, families));
+      setAccess("available");
+    } catch (cause) {
+      const next = classifyFontAccessError(cause);
+      setAccess(next);
+      if (next === "denied" || next === "blocked") {
+        clearCatalog(catalogKey);
+        setCatalog(null);
+      }
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const copy = accessCopy(access, catalog);
+
+  return (
+    <div className="space-y-5">
+      <Tabs value={role} onValueChange={(value) => setRole(value as RoleId)}>
+        <TabsList aria-label="Typography roles">
+          {ROLES.map((item) => (
+            <TabsTrigger key={item.id} value={item.id}>
+              {item.title}
+              {current[item.fontKey] || (item.sizeKey && current[item.sizeKey] !== null) ? (
+                <span aria-label="customized" className="ml-1.5 inline-block size-1.5 rounded-full bg-primary" />
+              ) : null}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {ROLES.map((item) => (
+          <TabsContent key={item.id} value={item.id} className="pt-4">
+            <RolePanel role={item} current={current} installed={catalog?.families ?? null} onChange={update} />
+          </TabsContent>
+        ))}
+      </Tabs>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-border px-3 py-2">
+        <p className="text-xs text-muted-foreground">{copy.text}</p>
+        {copy.action ? (
+          <Button type="button" variant="outline" size="sm" disabled={scanning} onClick={() => void scan()}>
+            {scanning ? "Loading…" : copy.action}
+          </Button>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <Button type="button" variant="ghost" size="sm" disabled={isEmptyTypography(current)} onClick={() => update(EMPTY_TYPOGRAPHY)}>
+          Reset all to theme
+        </Button>
+        <div className="flex items-center gap-2">
+          <span role="status" className="text-xs text-muted-foreground">
+            {status || (dirty ? "Unsaved changes preview in this window" : saved === null ? "Loading…" : "All changes saved")}
+          </span>
+          <Button type="button" variant="outline" size="sm" disabled={!dirty || saving} onClick={discard}>
+            Discard
+          </Button>
+          <Button type="button" size="sm" disabled={!dirty || saving} onClick={() => void save()}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,61 +1,151 @@
 // Tiger Typography — backend entry.
 //
-// The plugin is frontend-driven: app.tsx reads the settings declared here
-// through `useSettings()` and writes one <style> per window. The server owns
-// the settings (their form in Settings → Tiger Typography, validation, and
-// `bb plugin config tiger-typography`) and nothing else. A saved setting
-// reaches every open window live, so no reload is needed after a change.
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
+// The plugin keeps one Typography record in bb.storage.kv. Three surfaces
+// read and write it: the editor in Settings (app.tsx, over RPC), the
+// `bb tiger-typography` CLI (below, what agents and the bundled skill use),
+// and the style overlay in every window, which follows writes through the
+// realtime signal published here. Validation lives in typography.ts so the
+// editor, the RPC schema and the CLI reject the same values.
+import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { SIZE_LIMITS, isValidFamily, isValidSize } from "./typography";
+import {
+  EMPTY_TYPOGRAPHY,
+  FONT_KEYS,
+  SIZE_KEYS,
+  SIZE_LIMITS,
+  TYPOGRAPHY_CHANNEL,
+  TYPOGRAPHY_KEYS,
+  isValidFamily,
+  isValidSize,
+  normalizeTypography,
+  parseSize,
+  type Typography,
+  type TypographyKey,
+} from "./typography";
 
-const FAMILY_HINT = "A font installed on the device that shows bb, or a CSS family list. Empty keeps the theme font.";
-const SIZE_HINT = `${SIZE_LIMITS.min} to ${SIZE_LIMITS.max} px. Empty keeps the theme size.`;
+export const FAMILY_MESSAGE = "Use a font name or a CSS family list without ; { } < > or \\";
+export const SIZE_MESSAGE = `Use a number from ${SIZE_LIMITS.min} to ${SIZE_LIMITS.max}`;
 
-const family = z
-  .string()
-  .refine(isValidFamily, "Use a font name or a CSS family list without ; { } < > or \\");
-// Sizes are string settings so the form can clear them back to the theme default.
-const size = z
-  .string()
-  .refine(isValidSize, `Use a number from ${SIZE_LIMITS.min} to ${SIZE_LIMITS.max}`);
+const family = z.string().max(300, FAMILY_MESSAGE).refine(isValidFamily, FAMILY_MESSAGE);
+const size = z.number().refine((value) => isValidSize(value), SIZE_MESSAGE).nullable();
+
+export const typographySchema = z.object({
+  uiFont: family,
+  codeFont: family,
+  terminalFont: family,
+  uiSize: size,
+  codeSize: size,
+});
+
+// Both schemas run at the wire boundary. Handler input/output are inferred
+// from the shared contract; app.tsx imports only its type.
+export const rpcContract = defineRpcContract({
+  typography_get: { input: z.null(), output: typographySchema },
+  typography_set: { input: typographySchema, output: typographySchema },
+});
+
+const KV_KEY = "typography";
+
+const LABELS: Record<TypographyKey, string> = {
+  uiFont: "Interface font",
+  uiSize: "Interface size",
+  codeFont: "Code font",
+  codeSize: "Code size",
+  terminalFont: "Terminal font",
+};
+
+const USAGE = [
+  "Usage:",
+  "  bb tiger-typography show [--json]",
+  "  bb tiger-typography set <key> <value>",
+  "  bb tiger-typography unset <key>",
+  "  bb tiger-typography reset",
+  "",
+  `Keys: ${TYPOGRAPHY_KEYS.join(", ")}`,
+  "Fonts take a family name or a CSS family list; sizes are px, 8 to 32.",
+].join("\n");
+
+function isTypographyKey(value: string): value is TypographyKey {
+  return (TYPOGRAPHY_KEYS as readonly string[]).includes(value);
+}
+
+function formatValue(key: TypographyKey, value: Typography): string {
+  const current = value[key];
+  if (current === "" || current === null) return "(theme)";
+  return typeof current === "number" ? `${current} px` : current;
+}
+
+export function formatTypography(value: Typography): string {
+  const width = Math.max(...Object.values(LABELS).map((label) => label.length));
+  return TYPOGRAPHY_KEYS.map((key) => `${LABELS[key].padEnd(width)}  ${formatValue(key, value)}`).join("\n");
+}
 
 export default function tigerTypography(bb: BbPluginApi) {
-  bb.settings.define({
-    uiFont: {
-      type: "string",
-      label: "Interface font",
-      description: `Font for the whole interface (--font-sans). ${FAMILY_HINT}`,
-      default: "",
-      experimental_schema: family,
-    },
-    uiSize: {
-      type: "string",
-      label: "Interface text size",
-      description: `Base text size in px; bb's desktop default is 13. Other text sizes scale with it. ${SIZE_HINT}`,
-      default: "",
-      experimental_schema: size,
-    },
-    codeFont: {
-      type: "string",
-      label: "Code font",
-      description: `Font for code, diffs and file paths (--font-mono). ${FAMILY_HINT}`,
-      default: "",
-      experimental_schema: family,
-    },
-    codeSize: {
-      type: "string",
-      label: "Code text size",
-      description: `Size of inline code, code blocks, and the source and diff viewers in px. ${SIZE_HINT}`,
-      default: "",
-      experimental_schema: size,
-    },
-    terminalFont: {
-      type: "string",
-      label: "Terminal font",
-      description: `Font for the integrated terminal (--font-terminal). Applies to terminals opened after the change. ${FAMILY_HINT}`,
-      default: "",
-      experimental_schema: family,
+  async function read(): Promise<Typography> {
+    return normalizeTypography(await bb.storage.kv.get<Typography>(KV_KEY));
+  }
+  async function write(next: Typography): Promise<Typography> {
+    await bb.storage.kv.set(KV_KEY, next);
+    // Ephemeral broadcast; the overlay in every open window re-applies.
+    bb.realtime.publish(TYPOGRAPHY_CHANNEL, next);
+    return next;
+  }
+
+  bb.rpc.register(rpcContract, {
+    typography_get: () => read(),
+    typography_set: (input) => write(normalizeTypography(input)),
+  });
+
+  bb.cli.register({
+    name: "tiger-typography",
+    summary: "Show or change bb's interface, code and terminal fonts and sizes",
+    commands: [
+      { name: "show", summary: "Print the current values", usage: "bb tiger-typography show [--json]" },
+      { name: "set", summary: "Set a font or size", usage: "bb tiger-typography set <key> <value>" },
+      { name: "unset", summary: "Back to the theme value for one key", usage: "bb tiger-typography unset <key>" },
+      { name: "reset", summary: "Back to the theme for everything", usage: "bb tiger-typography reset" },
+    ],
+    async run(argv) {
+      const json = argv.includes("--json");
+      const [command, key, ...rest] = argv.filter((arg) => arg !== "--json");
+      switch (command) {
+        case undefined:
+        case "help":
+        case "--help":
+          return { exitCode: 0, stdout: USAGE };
+        case "show": {
+          const current = await read();
+          return { exitCode: 0, stdout: json ? JSON.stringify(current) : formatTypography(current) };
+        }
+        case "set": {
+          if (key === undefined || rest.length === 0) break;
+          if (!isTypographyKey(key)) return { exitCode: 1, stderr: `Unknown key "${key}".\n${USAGE}` };
+          const raw = rest.join(" ").trim();
+          const current = await read();
+          if ((FONT_KEYS as readonly string[]).includes(key)) {
+            if (!isValidFamily(raw)) return { exitCode: 1, stderr: FAMILY_MESSAGE };
+            current[key as (typeof FONT_KEYS)[number]] = raw;
+          } else {
+            const parsed = parseSize(raw);
+            if (parsed === null || !isValidSize(parsed)) return { exitCode: 1, stderr: SIZE_MESSAGE };
+            current[key as (typeof SIZE_KEYS)[number]] = parsed;
+          }
+          const next = await write(normalizeTypography(current));
+          return { exitCode: 0, stdout: json ? JSON.stringify(next) : formatTypography(next) };
+        }
+        case "unset": {
+          if (key === undefined || rest.length !== 0) break;
+          if (!isTypographyKey(key)) return { exitCode: 1, stderr: `Unknown key "${key}".\n${USAGE}` };
+          const current = await read();
+          const next = await write(normalizeTypography({ ...current, [key]: EMPTY_TYPOGRAPHY[key] }));
+          return { exitCode: 0, stdout: json ? JSON.stringify(next) : formatTypography(next) };
+        }
+        case "reset": {
+          const next = await write({ ...EMPTY_TYPOGRAPHY });
+          return { exitCode: 0, stdout: json ? JSON.stringify(next) : "Back to the theme typography." };
+        }
+      }
+      return { exitCode: 1, stderr: USAGE };
     },
   });
 

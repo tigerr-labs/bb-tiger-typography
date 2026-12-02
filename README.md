@@ -1,25 +1,35 @@
 # bb-plugin-tiger-typography
 
 A [bb](https://getbb.app) plugin that sets the interface, code and terminal
-fonts and text sizes independently of the active color theme.
+fonts and text sizes independently of the active color theme, from an editor
+that shows where each change lands before it is saved.
 Plugin id: `tiger-typography`.
 
 ## Layout
 
 - `package.json` — the plugin manifest (`bb.*`), SDK pin, scripts.
-- `server.ts` — backend entry: declares the five settings with validation
-  (`bb.settings.define`); nothing else runs on the server.
+- `typography.ts` — the pure model shared by both sides: the `Typography`
+  record, validation, `buildTypographyCss()`, and `ROLES` (what each font
+  reaches). Unit-tested without bb.
+- `fonts.ts` — font choices: installed fonts (Local Font Access API), curated
+  suggestions, generic families, canvas-based "is it installed" detection.
+- `store.ts` — per-window `saved` / `draft` store shared by the overlay and
+  the editor, so an edit previews app-wide before it is saved.
+- `server.ts` — backend entry: the record in `bb.storage.kv`, RPC
+  (`typography_get` / `typography_set`), a realtime signal after every write,
+  and the `bb tiger-typography` CLI.
 - `app.tsx` — frontend entry: `experimental_appOverlay` keeps one `<style>` per
-  window from `useSettings()`; `settingsSection` adds a live Preview.
-- `typography.ts` — pure logic shared by both: family parsing, size limits,
-  and `buildTypographyCss()`. Unit-tested without bb.
+  window; two `settingsSection`s mount the editor and the preview.
+- `components/typography-settings.tsx` — the editor (tabs per role, picker,
+  size slider, app map, chips, specimen, save bar).
+- `components/font-picker.tsx`, `components/app-map.tsx`,
+  `components/typography-preview.tsx` — the picker combobox, the window map,
+  and bb's own renderers under the live values.
 - `*.test.ts(x)` — tests through `@get-bb/plugin-sdk/testing` (fake plugin
-  host for settings) and `@get-bb/plugin-sdk/testing/app` (`renderSlot`).
-- `skills/typography/SKILL.md` — tells agents how to change fonts with
-  `bb plugin config tiger-typography`.
+  host: rpc, realtime, CLI) and `@get-bb/plugin-sdk/testing/app` (`renderSlot`).
+- `skills/typography/SKILL.md` — tells agents how to change fonts with the CLI.
 - `components/ui/`, `lib/`, `hooks/` — vendored shadcn-style components you
-  own (`npx shadcn add @bb/<item>` adds more; see `components.json`). Unused
-  so far; keep or prune.
+  own (`npx shadcn add @bb/<item>` adds more; see `components.json`).
 - `docs/references.md` — how bb's typography works, the extension points, and
   the reference plugins this setup was modelled on.
 
@@ -38,25 +48,40 @@ npm run dev            # bb plugin dev: rebuild + reload on every save
 Then open Settings → Installed plugins → **Tiger Typography**, or from a shell:
 
 ```sh
-bb plugin config tiger-typography set uiFont "Inter Display"
-bb plugin config tiger-typography set codeFont "Berkeley Mono"
-bb plugin config tiger-typography set uiSize 14
-bb plugin config tiger-typography unset uiSize
+bb tiger-typography show
+bb tiger-typography set uiFont "Inter Display"
+bb tiger-typography set codeFont "Berkeley Mono"
+bb tiger-typography set uiSize 14
+bb tiger-typography unset uiSize
 ```
 
 `npm run types:check` fails when the pinned `@get-bb/plugin-sdk` no longer
 matches the bb you run; `bb plugin types` repins it.
 
+## How the pieces fit
+
+1. The overlay loads the saved record over RPC (seeded from a per-window
+   `localStorage` cache so a new window does not flash), follows
+   `typography-changed` realtime signals, and re-reads the theme's tokens when
+   the palette changes or the viewport crosses bb's coarse-pointer breakpoint.
+2. The editor writes to `draft` in `store.ts`; the overlay applies
+   `draft ?? saved`, so the whole window previews the change. Save sends the
+   draft to `typography_set`; Discard or leaving the page clears it.
+3. The server validates with the same predicates the editor uses, stores the
+   record, and publishes the signal every window listens to.
+
 ## Conventions
 
 - Frontend imports come from `@get-bb/plugin-sdk/app`. React, the portal radix
   families and `sonner` are shimmed by the host: keep them type-only in
-  `devDependencies`.
+  `devDependencies`. Non-portal radix (`tabs`, `slider`, `label`) bundles, so
+  it lives in `dependencies`.
+- `app.tsx` imports only types from `server.ts`; shared constants live in
+  `typography.ts` so the server bundle never lands in the app bundle.
 - The overlay overrides bb's tokens with `:root { … !important }` so it wins
   over the theme stylesheet, which is the last one in `<head>`. Never set
   colors here; palettes stay the theme's job.
 - Read the theme's token values with the plugin's own `<style>` emptied, so a
   re-apply never scales the plugin's previous output.
-- Keep logic in `typography.ts`; `app.tsx` only wires React to the DOM.
 - Style plugin UI with host token classes (`text-foreground`, `border-border`,
-  `text-muted-foreground`), never hardcoded colors.
+  `text-muted-foreground`, `bg-primary/15`), never hardcoded colors.

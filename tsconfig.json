@@ -5,10 +5,18 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["node"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": [
+        "./*"
+      ]
     },
     "noEmit": true,
     "skipLibCheck": true
@@ -20,6 +28,9 @@
     "app.test.tsx",
     "typography.ts",
     "typography.test.ts",
+    "fonts.ts",
+    "fonts.test.ts",
+    "store.ts",
     "components",
     "lib",
     "hooks",

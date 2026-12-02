@@ -1,6 +1,6 @@
-// Tiger Typography — pure typography logic shared by server.ts (setting
-// validation) and app.tsx (CSS generation). No DOM, no React, no bb imports,
-// so it is unit-tested without a bb server (typography.test.ts).
+// Tiger Typography — pure typography model shared by server.ts (validation,
+// storage, CLI) and app.tsx (CSS generation, editor). No DOM, no React, no bb
+// imports, so it is unit-tested without a bb server (typography.test.ts).
 //
 // bb's typography flows through CSS custom properties (see docs/references.md):
 //   --font-sans      the whole interface (`body { font-family: var(--font-sans) }`)
@@ -11,28 +11,38 @@
 // is the last stylesheet in <head>. This plugin layers a second <style> on top
 // and wins with `:root { … !important }`, so palettes keep working.
 
-export interface TypographySettings {
+export interface Typography {
   /** Interface font family (`--font-sans`). Empty keeps the theme font. */
-  uiFont?: string;
+  uiFont: string;
   /** Code font family (`--font-mono`). Empty keeps the theme font. */
-  codeFont?: string;
+  codeFont: string;
   /** Terminal font family (`--font-terminal`). Empty keeps the theme font. */
-  terminalFont?: string;
-  /** Interface base text size in px (bb desktop default: 13). Empty keeps the theme. */
-  uiSize?: string | number;
-  /** Code text size in px (bb default: 12 in viewers, 13 in chat). Empty keeps the theme. */
-  codeSize?: string | number;
+  terminalFont: string;
+  /** Interface base text size in px (bb desktop default: 13). Null keeps the theme. */
+  uiSize: number | null;
+  /** Code text size in px (bb default: 12 in viewers, 13 in chat). Null keeps the theme. */
+  codeSize: number | null;
 }
 
-export const SETTING_KEYS = [
-  "uiFont",
-  "codeFont",
-  "terminalFont",
-  "uiSize",
-  "codeSize",
-] as const satisfies ReadonlyArray<keyof TypographySettings>;
+export const FONT_KEYS = ["uiFont", "codeFont", "terminalFont"] as const;
+export const SIZE_KEYS = ["uiSize", "codeSize"] as const;
+export type FontKey = (typeof FONT_KEYS)[number];
+export type SizeKey = (typeof SIZE_KEYS)[number];
+export type TypographyKey = FontKey | SizeKey;
+export const TYPOGRAPHY_KEYS: readonly TypographyKey[] = [...FONT_KEYS, ...SIZE_KEYS];
 
-export const SIZE_LIMITS = { min: 8, max: 32 } as const;
+export const EMPTY_TYPOGRAPHY: Typography = {
+  uiFont: "",
+  codeFont: "",
+  terminalFont: "",
+  uiSize: null,
+  codeSize: null,
+};
+
+/** Realtime channel the server publishes after every write; the payload is the stored Typography. */
+export const TYPOGRAPHY_CHANNEL = "typography-changed";
+
+export const SIZE_LIMITS = { min: 8, max: 32, step: 0.5 } as const;
 
 /** bb's text-size tokens; `--text-sm` is the desktop body size the others scale against. */
 export const TEXT_TOKENS = [
@@ -73,8 +83,12 @@ const GENERIC_FAMILIES = new Set([
 const UNSAFE_FAMILY = /[;{}<>\\\n\r]/;
 const MAX_FAMILY_LENGTH = 300;
 
+export function isGenericFamily(name: string): boolean {
+  return GENERIC_FAMILIES.has(name.trim());
+}
+
 /**
- * Turn a setting value into a CSS font-family list, or null when empty or
+ * Turn a stored family into a CSS font-family list, or null when empty or
  * unsafe. One name is quoted and given a generic fallback; a value containing
  * a comma is taken as a complete list and used as written.
  */
@@ -86,36 +100,28 @@ export function familyList(input: string | undefined, generic: string): string |
   return `"${value.replace(/["']/g, "")}", ${generic}`;
 }
 
-/** Setting validation: empty is allowed (keeps the theme), otherwise it must be a usable family. */
+/** Validation: empty is allowed (keeps the theme), otherwise it must be a usable family. */
 export function isValidFamily(input: string): boolean {
   return input.trim() === "" || familyList(input, "sans-serif") !== null;
 }
 
-/** Parse a px size setting; null when empty, NaN when not a number. */
-export function parseSize(input: string | number | undefined): number | null {
-  if (input === undefined) return null;
+/** Parse a px size; null when empty, NaN when not a number. */
+export function parseSize(input: string | number | null | undefined): number | null {
+  if (input === undefined || input === null) return null;
   const text = String(input).trim();
   if (text === "") return null;
   return Number(text);
 }
 
-export function isValidSize(input: string | number): boolean {
-  const size = parseSize(input);
+export function isValidSize(input: unknown): boolean {
+  if (input === null || input === undefined || input === "") return true;
+  const size = typeof input === "number" ? input : parseSize(String(input));
   if (size === null) return true;
   return Number.isFinite(size) && size >= SIZE_LIMITS.min && size <= SIZE_LIMITS.max;
 }
 
-/** Keep only this plugin's keys from the untyped `useSettings()` record. */
-export function pickSettings(values: Record<string, unknown>): TypographySettings {
-  const settings: TypographySettings = {};
-  for (const key of SETTING_KEYS) {
-    const value = values[key];
-    if (typeof value === "string" || typeof value === "number") settings[key] = String(value);
-  }
-  return settings;
-}
-
-function toPx(raw: string | undefined, rootPx: number): number | null {
+/** Convert a rem or px token value to px; null for anything else. */
+export function toPx(raw: string | undefined, rootPx: number): number | null {
   if (!raw) return null;
   const value = Number.parseFloat(raw);
   if (!Number.isFinite(value)) return null;
@@ -124,10 +130,37 @@ function toPx(raw: string | undefined, rootPx: number): number | null {
   return null;
 }
 
+/**
+ * Coerce anything (kv rows, RPC input, realtime payloads, CLI values) into a
+ * complete Typography. Unsafe families become "", out-of-range sizes null.
+ */
+export function normalizeTypography(input: unknown): Typography {
+  const source = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const result: Typography = { ...EMPTY_TYPOGRAPHY };
+  for (const key of FONT_KEYS) {
+    const value = source[key];
+    result[key] = typeof value === "string" && isValidFamily(value) ? value.trim() : "";
+  }
+  for (const key of SIZE_KEYS) {
+    const value = source[key];
+    const size = typeof value === "number" ? value : typeof value === "string" ? parseSize(value) : null;
+    result[key] = size !== null && isValidSize(size) ? Number(size.toFixed(2)) : null;
+  }
+  return result;
+}
+
+export function typographyEquals(left: Typography, right: Typography): boolean {
+  return TYPOGRAPHY_KEYS.every((key) => left[key] === right[key]);
+}
+
+export function isEmptyTypography(value: Typography): boolean {
+  return typographyEquals(value, EMPTY_TYPOGRAPHY);
+}
+
 const round = (value: number) => Number(value.toFixed(5));
 
 /**
- * Build the stylesheet for a set of settings.
+ * Build the stylesheet for a Typography.
  *
  * `tokens` holds the theme's own values for THEME_TOKENS (read from
  * `getComputedStyle(document.documentElement)` while this plugin's style is
@@ -136,7 +169,7 @@ const round = (value: number) => Number(value.toFixed(5));
  * nothing is set.
  */
 export function buildTypographyCss(
-  settings: TypographySettings,
+  settings: Typography,
   tokens: Record<string, string> = {},
   rootPx = 16,
 ): string {
@@ -146,15 +179,16 @@ export function buildTypographyCss(
   const uiFamily = familyList(settings.uiFont, "sans-serif");
   if (uiFamily) root.push(`--font-sans:${uiFamily}`);
 
+  // Pierre's diff and source viewers read --diffs-font-family, not --font-mono.
   const codeFamily = familyList(settings.codeFont, "monospace");
-  if (codeFamily) root.push(`--font-mono:${codeFamily}`);
+  if (codeFamily) root.push(`--font-mono:${codeFamily}`, `--diffs-font-family:${codeFamily}`);
 
   const terminalFamily = familyList(settings.terminalFont, "monospace");
   if (terminalFamily) root.push(`--font-terminal:${terminalFamily}`);
 
   // Interface size: scale every text token by the same ratio so headings,
   // labels and chrome keep their proportions relative to the body size.
-  const uiSize = parseSize(settings.uiSize);
+  const uiSize = settings.uiSize;
   const basePx = toPx(tokens[BASE_TEXT_TOKEN], rootPx);
   if (uiSize !== null && isValidSize(uiSize) && basePx) {
     const scale = round(uiSize / basePx);
@@ -180,7 +214,7 @@ export function buildTypographyCss(
   // Code size: inline code and code blocks in chat, `.font-mono` text, and
   // the source/diff viewers, which set `--diffs-font-size` inline on their
   // wrapper (bb keeps their 18px line height for virtualization).
-  const codeSize = parseSize(settings.codeSize);
+  const codeSize = settings.codeSize;
   if (codeSize !== null && isValidSize(codeSize)) {
     rules.push(`code,pre,kbd,samp,.font-mono{font-size:${codeSize}px!important}`);
     rules.push(`[style*="--diffs-font-size"]{--diffs-font-size:${codeSize}px!important}`);
@@ -188,4 +222,94 @@ export function buildTypographyCss(
 
   if (root.length > 0) rules.unshift(`:root{${root.map((item) => `${item}!important`).join(";")}}`);
   return rules.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Roles: what the editor lets the user change, and where each change lands.
+// ---------------------------------------------------------------------------
+
+export type RoleId = "ui" | "code" | "terminal";
+
+/** Regions of bb's layout, drawn by the editor's app map. */
+export type Region =
+  | "sidebar"
+  | "header"
+  | "chat"
+  | "chat-code"
+  | "composer"
+  | "panel"
+  | "panel-code"
+  | "panel-terminal";
+
+export interface Role {
+  id: RoleId;
+  title: string;
+  fontKey: FontKey;
+  sizeKey: SizeKey | null;
+  /** The CSS token this role overrides. */
+  token: string;
+  /** Generic fallback appended to a single family name. */
+  generic: "sans-serif" | "monospace";
+  /** Rank monospace fonts first in the picker. */
+  preferMonospace: boolean;
+  summary: string;
+  /** Human list of what the font reaches, shown as chips. */
+  affects: readonly string[];
+  /** Layout regions highlighted on the app map. */
+  regions: readonly Region[];
+  /** Why there is or is not a size control. */
+  sizeNote: string;
+  /** Sample text drawn in the chosen font. */
+  specimen: string;
+}
+
+export const ROLES: readonly Role[] = [
+  {
+    id: "ui",
+    title: "Interface",
+    fontKey: "uiFont",
+    sizeKey: "uiSize",
+    token: "--font-sans",
+    generic: "sans-serif",
+    preferMonospace: false,
+    summary: "Everything that is not code: the sidebar, chat text, the composer, menus and settings.",
+    affects: ["Sidebar and navigation", "Thread header and menus", "Chat messages", "Composer", "Settings and dialogs"],
+    regions: ["sidebar", "header", "chat", "composer", "panel"],
+    sizeNote: "Base text size. bb's desktop default is 13 px; every other text size scales with it.",
+    specimen: "Sphinx of black quartz, judge my vow. 0123456789",
+  },
+  {
+    id: "code",
+    title: "Code",
+    fontKey: "codeFont",
+    sizeKey: "codeSize",
+    token: "--font-mono",
+    generic: "monospace",
+    preferMonospace: true,
+    summary: "Monospace text: inline code and code blocks in chat, file previews, diffs and file paths.",
+    affects: ["Inline code", "Code blocks", "File previews", "Diffs", "File paths"],
+    regions: ["chat-code", "panel-code"],
+    sizeNote: "Size of inline code, code blocks and the source and diff viewers. bb's viewers default to 12 px.",
+    specimen: "const ratio = width / height; // => != <= Il1| O0o",
+  },
+  {
+    id: "terminal",
+    title: "Terminal",
+    fontKey: "terminalFont",
+    sizeKey: null,
+    token: "--font-terminal",
+    generic: "monospace",
+    preferMonospace: true,
+    summary: "The integrated terminal. Pick a Nerd Font to keep prompt glyphs and icons.",
+    affects: ["Integrated terminal tabs"],
+    regions: ["panel-terminal"],
+    sizeNote: "Terminals read the font when they open, so reopen a terminal tab after saving. bb sets the terminal size (12 px); it is not CSS.",
+    specimen: "❯ git status  ✔ main  ~/coding › ls -la  ▸ 0123456789",
+  },
+];
+
+export function roleById(id: RoleId): Role {
+  const role = ROLES.find((candidate) => candidate.id === id);
+  if (role === undefined) throw new Error(`Unknown role ${id}`);
+  return role;
 }

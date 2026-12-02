@@ -1,6 +1,6 @@
 # Typography plugin references
 
-What was reviewed on 2026-11-26 to set this folder up, and where to look next.
+What was reviewed on 2026-11-26 to set this folder up (editor added 2026-12-02), and where to look next.
 Installed bb: **0.50.1**, plugin SDK **0.6.157** (repo tag `desktop-v0.50.1`).
 Companion setup: `~/coding/bb-tiger-sidebar` (same scaffold, same conventions).
 
@@ -59,18 +59,30 @@ the community typography plugins fill.
 | Slot / API | Kind | What it owns | Used here |
 | --- | --- | --- | --- |
 | `bb.themes` (manifest) | static | palettes listed in Settings → Appearance and `bb theme list`; one CSS file can set fonts too, but it replaces the palette | no (fonts must layer on any palette) |
-| `app.slots.experimental_appOverlay` | React, once per window | a no-props component with app-level hooks (`useSettings`, `experimental_usePluginId`); the pattern bb's own Git / Push notifications plugins use as an invisible host | **yes** — `TypographyStyles` owns the `<style>` |
-| `app.contentScripts.register` | DOM, no React | `mount({ pluginId, generation, signal })`; may create `<style>` nodes but has no settings access, so settings need a bridge (Pinch Zoom's `SettingsBridge` overlay) | no |
-| `bb.settings.define` + `useSettings()` | server + frontend | the declarative form on the plugin page, `bb plugin config`, live values in every window; `experimental_schema` (zod) validates on the server | **yes** — five string settings |
-| `app.slots.settingsSection` | React | extra UI under the host-rendered form | **yes** — Preview with `Markdown` + `experimental_SourceCode` |
-| `skills/<name>/SKILL.md` | agent | how an agent changes the settings for the user | **yes** |
-| `bb.cli.register` | CLI | a `bb tiger-typography …` command; unnecessary while `bb plugin config` covers every setting | no |
+| `app.slots.experimental_appOverlay` | React, once per window | a no-props component with app-level hooks (`useRpc`, `useRealtime`, `experimental_usePluginId`); the pattern bb's own Git / Push notifications plugins use as an invisible host | **yes** — `TypographyStyles` owns the `<style>` |
+| `app.contentScripts.register` | DOM, no React | `mount({ pluginId, generation, signal })`; may create `<style>` nodes but has no settings or RPC access, so state needs a bridge (Pinch Zoom's `SettingsBridge` overlay) | no |
+| `bb.settings.define` + `useSettings()` | server + frontend | the host-rendered form on the plugin page, `bb plugin config`, live values in every window | **no** — the form would sit above the editor and duplicate it (see Decisions) |
+| `bb.storage.kv` + `bb.rpc` + `bb.realtime` | server + frontend | plugin-owned record, typed RPC (`defineRpcContract` + zod), an ephemeral signal every window follows | **yes** — `typography_get` / `typography_set`, `typography-changed` |
+| `useSdk().plugins.updateSettings` | frontend | writes declared settings from plugin UI (what the host form calls) | no (no declared settings) |
+| `app.slots.settingsSection` | React | sections under the (here absent) host form; a plugin with sections gets a Settings page | **yes** — `fonts` (editor) and `preview` |
+| `bb.cli.register` | CLI | `bb tiger-typography show|set|unset|reset`, what the skill and agents use | **yes** |
+| `skills/<name>/SKILL.md` | agent | how an agent changes the values for the user | **yes** |
+| `window.queryLocalFonts()` | browser | Chromium's Local Font Access API; needs a user gesture and a secure context; desktop bb's main window has no permission handler, so Electron grants it | **yes** — "Load installed fonts" |
 
 Why an overlay and not a content script: the script context deliberately
-carries no settings or route snapshot, and a `<style>` driven by settings
-needs `useSettings()`. The overlay audit (`docs/api_to_audit.md`
+carries no settings, RPC or route snapshot, and a `<style>` driven by stored
+values needs the SDK hooks. The overlay audit (`docs/api_to_audit.md`
 "experimental_appOverlay") lists ~128 community plugins on the slot and notes
 three bundled plugins use it exactly this way, as an invisible host.
+
+Why plugin-owned storage and not `bb.settings.define`: declared settings
+always render the host's generic form (five text inputs) at the top of the
+plugin page, above any `settingsSection`, and nothing hides it. The brief
+asked for a picker with options and a preview of what changes, so the editor
+is the only UI, state lives in kv, and the CLI replaces `bb plugin config`.
+The cost: the overlay loads over RPC and follows a realtime signal instead of
+`useSettings()`, and the server validates with zod in the RPC schema instead
+of `experimental_schema`.
 
 Why a second `<style>` and not `bb.sdk.theme.set`: the SDK theme area is
 read-and-activate only, and writing a theme file would tie the fonts to one
@@ -140,20 +152,35 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
 
 ## Decisions and known limits in this setup
 
-- Settings are **strings**, including sizes, so the host form can clear a
-  field back to "theme default"; zod schemas run on the server
-  (`experimental_schema`) and the same predicates guard `buildTypographyCss`.
-- The overlay empties its `<style>` before reading theme tokens, caches the
-  last applied settings in `localStorage` under `<pluginId>:typography` so a
-  new window does not flash, and re-applies on the coarse-pointer media query
-  and on theme `<style>` mutations.
+- **Editor over form.** Three tabs (Interface, Code, Terminal), each with a
+  combobox (installed fonts, suggestions with an installed/not-installed
+  badge, generic families, free text), a size slider where bb exposes a size,
+  an app map with the affected regions lit, chips naming what changes, and a
+  specimen. Modelled on Fonts (picker, Save/Discard, per-device catalog) and
+  Typography (overlay + bb renderers in the preview).
+- **Draft previews app-wide.** The editor writes a `draft` into `store.ts`;
+  the overlay applies `draft ?? saved`. Settings replaces the whole window,
+  so the visible effect while editing is the settings page itself plus the
+  Preview section (bb's `Markdown` and `experimental_SourceCode`, and a
+  terminal-styled `<pre>`). Discard, Save or leaving the page clears the draft.
+- **Installed fonts** come from `queryLocalFonts()` after a click, deduped to
+  family names and cached per device in `localStorage` under
+  `<pluginId>:fonts`. Availability of suggestions and typed names is measured
+  with a canvas (width against the bare generic fallback); monospace is
+  detected by comparing `i` and `m` advances. Both report "unknown" where a
+  canvas is missing (jsdom), so the UI hides the badges instead of guessing.
+- **Storage** is one kv row; the overlay seeds from a per-window cache
+  (`<pluginId>:typography`), loads over RPC, re-fetches after a realtime
+  reconnect, and re-applies on the coarse-pointer media query and on theme
+  `<style>` mutations.
 - **Terminal font**: bb re-reads `--font-terminal` only on terminal mount or
   a theme epoch change, so open terminals keep their font until reopened.
-  Terminal *size* is not CSS at all (see Pinch Zoom's bridge).
-- **Code size in viewers**: only `--diffs-font-size` is overridden; the 18px
-  `--diffs-line-height` stays because virtualization metrics assume it, so
-  sizes above ~14px look cramped there. Typography's `css.ts` shows how to
-  scale `--diffs-line-height` if that trade-off changes.
+  Terminal *size* is not CSS at all (see Pinch Zoom's bridge); the Terminal
+  tab says so instead of offering a slider.
+- **Code size in viewers**: `--diffs-font-family` and `--diffs-font-size` are
+  overridden; the 18px `--diffs-line-height` stays because virtualization
+  metrics assume it, so sizes above ~14px look cramped there. Typography's
+  `css.ts` shows how to scale `--diffs-line-height` if that trade-off changes.
 - Fonts must be installed on the viewing device; a `@font-face` or Google
   Fonts `@import` would belong in theme CSS or a later `assets/` feature.
 - Mobile (Expo) native screens are React Native and cannot be styled; the
@@ -172,9 +199,11 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
   repins them.
 - Tailwind classes resolve against host theme tokens; no custom `@theme`
   colors or literal grays in plugin UI.
-- Keep pure logic in `typography.ts`; register surfaces in `app.tsx`; test
-  with `createFakePluginHost` (settings) and `loadPluginApp` + `renderSlot`
-  (overlay, section).
+- Keep pure logic in `typography.ts` and `fonts.ts`; register surfaces in
+  `app.tsx`; `app.tsx` imports only types from `server.ts` (shared constants
+  live in `typography.ts`) so the server bundle never lands in the app bundle.
+  Test with `createFakePluginHost` (rpc, realtime, CLI) and `loadPluginApp` +
+  `renderSlot` (overlay, editor, preview).
 - Run `bb plugin build` before install, release or marketplace submission;
   `bb plugin dev` for the live loop after `bb plugin install .`.
 - Experimental names stay as-is until bb's public API audit renames them.
@@ -182,11 +211,15 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
 ## Next steps (not done)
 
 1. Line height, bold weight and OpenType features per role (port from
-   Typography's `css.ts`; it also sets `--diffs-font-family`).
-2. A font picker from installed fonts (Fonts' `font-discovery.ts`, Local Font
-   Access API; desktop Chromium only, needs a user gesture).
-3. Optional `bb.themes` entry pairing a palette with a type scale.
-4. CI: copy Fonts' `.github/workflows/ci.yml`; add `bb-app` to
+   Typography's `css.ts`).
+2. Font previews drawn with the real family in the picker already work for
+   installed fonts; add a "sample sentence" setting and weight/style previews
+   like Fonts' `PreviewSelect`.
+3. A "newer values saved in another window" notice while a draft is open
+   (Fonts' `externalSave`); today the saved base updates silently under the
+   draft.
+4. Optional `bb.themes` entry pairing a palette with a type scale.
+5. CI: copy Fonts' `.github/workflows/ci.yml`; add `bb-app` to
    `devDependencies` so `bb plugin build` runs without a local bb.
-5. Marketplace submission (`bb-global-skills:submit-a-plugin` skill;
+6. Marketplace submission (`bb-global-skills:submit-a-plugin` skill;
    category Themes & Appearance).

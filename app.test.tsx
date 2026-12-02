@@ -1,51 +1,159 @@
 // @vitest-environment jsdom
-import { cleanup } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadPluginApp, renderSlot, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
+import { resetTypographyStore } from "./store";
+import { EMPTY_TYPOGRAPHY, TYPOGRAPHY_CHANNEL } from "./typography";
 
 const app = await loadPluginApp(() => import("./app"));
-const styles = app.appOverlays[0];
-const preview = app.settingsSections[0];
-if (!styles || !preview) throw new Error("registrations missing");
+const overlay = app.appOverlays[0];
+const editor = app.settingsSections.find((section) => section.id === "fonts");
+const preview = app.settingsSections.find((section) => section.id === "preview");
+if (!overlay || !editor || !preview) throw new Error("registrations missing");
 
 const PLUGIN_ID = "tiger-typography";
+const SAVED = { ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", codeSize: 12 };
 const styleElement = () => document.head.querySelector<HTMLStyleElement>(`style[data-bb-plugin="${PLUGIN_ID}"]`);
+const styleText = () => styleElement()?.textContent ?? "";
 
-afterEach(() => {
-  cleanup();
+function mount(registration: Parameters<typeof renderSlot>[0], saved = SAVED): RenderedSlot {
+  return renderSlot(registration, {}, {
+    pluginId: PLUGIN_ID,
+    rpc: {
+      typography_get: () => saved,
+      typography_set: (input: unknown) => input,
+    },
+  });
+}
+
+// jsdom gaps: Radix Slider measures with ResizeObserver, the picker scrolls
+// options into view, the canvas has no 2d context (availability reports
+// "unknown"), and isSecureContext is undefined.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+
+beforeEach(() => {
+  resetTypographyStore();
   window.localStorage.clear();
 });
+afterEach(cleanup);
 
 describe("registration", () => {
-  it("registers the style overlay and the preview section under stable ids", () => {
-    expect(styles.id).toBe("styles");
-    expect(preview.id).toBe("preview");
+  it("registers the style overlay and two settings sections under stable ids", () => {
+    expect(overlay.id).toBe("styles");
+    expect(editor.title).toBe("Fonts and sizes");
     expect(preview.title).toBe("Preview");
   });
 });
 
-describe("TypographyStyles", () => {
-  it("writes the settings as one <style> in <head> and removes it on unmount", () => {
-    const slot = renderSlot(styles, {}, {
-      pluginId: PLUGIN_ID,
-      settings: { uiFont: "Inter Display", codeFont: "Berkeley Mono", terminalFont: "", uiSize: "", codeSize: "12" },
-    });
-    const style = styleElement();
-    expect(style).not.toBeNull();
-    expect(style!.textContent).toContain('--font-sans:"Inter Display", sans-serif!important');
-    expect(style!.textContent).toContain('--font-mono:"Berkeley Mono", monospace!important');
-    expect(style!.textContent).not.toContain("--font-terminal");
-    expect(style!.textContent).toContain("code,pre,kbd,samp,.font-mono{font-size:12px!important}");
-    // The last applied values are cached per plugin id for the next window.
+describe("TypographyStyles overlay", () => {
+  it("loads the saved values over rpc, writes one <style>, caches them, and removes the style on unmount", async () => {
+    const slot = mount(overlay);
+    await waitFor(() => expect(styleText()).toContain('--font-sans:"Inter Display", sans-serif!important'));
+    expect(styleText()).toContain("code,pre,kbd,samp,.font-mono{font-size:12px!important}");
+    expect(slot.inspection.rpcCalls.map((call) => call.method)).toEqual(["typography_get"]);
     expect(window.localStorage.getItem(`${PLUGIN_ID}:typography`)).toContain("Inter Display");
 
     slot.lifecycle.unmount();
     expect(styleElement()).toBeNull();
   });
 
-  it("leaves an empty <style> when every setting keeps the theme", () => {
-    const slot = renderSlot(styles, {}, { pluginId: PLUGIN_ID, settings: { uiFont: "", codeFont: "" } });
-    expect(styleElement()!.textContent).toBe("");
+  it("follows writes from other windows through the realtime signal", async () => {
+    const slot = mount(overlay);
+    await waitFor(() => expect(styleText()).toContain("Inter Display"));
+    await slot.behavior.emitRealtime(TYPOGRAPHY_CHANNEL, { ...EMPTY_TYPOGRAPHY, codeFont: "Geist Mono" });
+    await waitFor(() => expect(styleText()).toContain('--font-mono:"Geist Mono", monospace!important'));
+    expect(styleText()).not.toContain("Inter Display");
+    slot.lifecycle.unmount();
+  });
+
+  it("starts from the per-window cache before the server answers", async () => {
+    window.localStorage.setItem(`${PLUGIN_ID}:typography`, JSON.stringify({ ...EMPTY_TYPOGRAPHY, terminalFont: "MesloLGS NF" }));
+    const slot = renderSlot(overlay, {}, { pluginId: PLUGIN_ID, rpc: { typography_get: () => new Promise(() => {}) } });
+    await waitFor(() => expect(styleText()).toContain('--font-terminal:"MesloLGS NF", monospace!important'));
+    slot.lifecycle.unmount();
+  });
+});
+
+describe("TypographySettings editor", () => {
+  it("shows the roles with what each one affects and marks customized roles", async () => {
+    const slot = mount(editor);
+    await slot.findByText("All changes saved");
+    const tabs = slot.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Interface", "Code", "Terminal"]);
+    // Interface has a font and Code a size in SAVED; Terminal is untouched.
+    expect(tabs.map((tab) => within(tab).queryByLabelText("customized") !== null)).toEqual([true, true, false]);
+    expect(slot.getByText("Sidebar and navigation")).toBeTruthy();
+    const map = slot.getByRole("img", { name: /highlighted areas use the interface font/i });
+    expect(within(map).getByLabelText("Sidebar (affected)")).toBeTruthy();
+    expect(within(map).getByLabelText("Terminal")).toBeTruthy();
+    slot.lifecycle.unmount();
+  });
+
+  it("previews a picked font in the window at once, then saves it over rpc", async () => {
+    const styles = mount(overlay);
+    await waitFor(() => expect(styleText()).toContain("Inter Display"));
+    const slot = mount(editor);
+    await slot.findByText("All changes saved");
+
+    const input = slot.getByRole("combobox", { name: "Interface font" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Geist" } });
+    const option = await slot.findByRole("option", { name: /^Geist/ });
+    expect(option.textContent).toContain("Geist");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    // The draft is applied app-wide before saving.
+    await waitFor(() => expect(styleText()).toContain('--font-sans:"Geist", sans-serif!important'));
+    expect(slot.getByText("Unsaved changes preview in this window")).toBeTruthy();
+
+    fireEvent.click(slot.getByRole("button", { name: "Save" }));
+    await slot.findByText("Saved");
+    const setCall = slot.inspection.rpcCalls.find((call) => call.method === "typography_set");
+    expect(setCall?.input).toEqual({ ...SAVED, uiFont: "Geist" });
+    expect(styleText()).toContain("Geist");
+
+    slot.lifecycle.unmount();
+    styles.lifecycle.unmount();
+  });
+
+  it("discards a draft and reverts the window, and clears the draft on unmount", async () => {
+    const styles = mount(overlay);
+    await waitFor(() => expect(styleText()).toContain("Inter Display"));
+    const slot = mount(editor);
+    await slot.findByText("All changes saved");
+
+    // Radix tabs activate on mouse down, not click.
+    fireEvent.mouseDown(slot.getByRole("tab", { name: /Code/ }), { button: 0 });
+    const input = await slot.findByRole("combobox", { name: "Code font" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Berkeley Mono" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(styleText()).toContain("Berkeley Mono"));
+
+    fireEvent.click(slot.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(styleText()).not.toContain("Berkeley Mono"));
+    expect(slot.getByText("Changes discarded")).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "Fira Code" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(styleText()).toContain("Fira Code"));
+    slot.lifecycle.unmount();
+    await waitFor(() => expect(styleText()).not.toContain("Fira Code"));
+    expect(slot.inspection.rpcCalls.map((call) => call.method)).not.toContain("typography_set");
+    styles.lifecycle.unmount();
+  });
+
+  it("explains when installed fonts cannot be listed", async () => {
+    const slot = mount(editor);
+    await slot.findByText(/cannot list installed fonts/i);
+    expect(slot.queryByRole("button", { name: /installed fonts/i })).toBeNull();
     slot.lifecycle.unmount();
   });
 });

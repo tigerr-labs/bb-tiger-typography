@@ -1,44 +1,79 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import plugin from "./server";
+import plugin, { FAMILY_MESSAGE, SIZE_MESSAGE } from "./server";
+import { EMPTY_TYPOGRAPHY, TYPOGRAPHY_CHANNEL } from "./typography";
 
-async function load() {
-  const host = createFakePluginHost({ pluginId: "tiger-typography" });
+type Host = ReturnType<typeof createFakePluginHost>;
+let host: Host | null = null;
+
+async function load(): Promise<Host> {
+  host = createFakePluginHost({ pluginId: "tiger-typography" });
   await plugin(host.bb);
   return host;
 }
 
-describe("settings", () => {
-  let dispose: (() => Promise<void>) | null = null;
-  afterEach(async () => {
-    await dispose?.();
-    dispose = null;
+afterEach(async () => {
+  await host?.harness.lifecycle.dispose();
+  host = null;
+});
+
+describe("rpc", () => {
+  it("starts with the theme typography", async () => {
+    const { harness } = await load();
+    await expect(harness.behavior.callRpc("typography_get", null)).resolves.toEqual(EMPTY_TYPOGRAPHY);
   });
 
-  it("accepts font names, family lists, sizes in range, and empty values", async () => {
+  it("stores valid values, returns them normalized, and signals every window", async () => {
     const { harness } = await load();
-    dispose = () => harness.lifecycle.dispose();
-    await expect(
-      harness.behavior.setSettings({
-        uiFont: "Inter Display",
-        codeFont: '"Berkeley Mono", Menlo, monospace',
-        terminalFont: "",
-        uiSize: "14",
-        codeSize: "",
-      }),
-    ).resolves.toBeUndefined();
+    const stored = await harness.behavior.callRpc("typography_set", {
+      ...EMPTY_TYPOGRAPHY,
+      uiFont: " Inter Display ",
+      codeFont: '"Berkeley Mono", Menlo, monospace',
+      uiSize: 14,
+    });
+    expect(stored).toEqual({ ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", codeFont: '"Berkeley Mono", Menlo, monospace', uiSize: 14 });
+    await expect(harness.behavior.callRpc("typography_get", null)).resolves.toEqual(stored);
+    expect(harness.inspection.realtimeSignals.map((signal) => signal.channel)).toEqual([TYPOGRAPHY_CHANNEL]);
+    expect(harness.inspection.realtimeSignals[0]?.payload).toEqual(stored);
   });
 
-  it("rejects families that could break out of the stylesheet", async () => {
+  it("rejects families that could break out of the stylesheet and sizes out of range", async () => {
     const { harness } = await load();
-    dispose = () => harness.lifecycle.dispose();
-    await expect(harness.behavior.setSettings({ uiFont: "x}body{color:red" })).rejects.toThrow(/font name/i);
+    // The wire error is generic; the field messages travel in `issues`, which the editor shows.
+    await expect(harness.behavior.callRpc("typography_set", { ...EMPTY_TYPOGRAPHY, uiFont: "x}body{color:red" })).rejects.toMatchObject({
+      message: expect.stringMatching(/validation/i),
+      issues: expect.arrayContaining([expect.objectContaining({ message: FAMILY_MESSAGE })]),
+    });
+    await expect(harness.behavior.callRpc("typography_set", { ...EMPTY_TYPOGRAPHY, codeSize: 40 })).rejects.toMatchObject({
+      issues: expect.arrayContaining([expect.objectContaining({ message: SIZE_MESSAGE })]),
+    });
+    await expect(harness.behavior.callRpc("typography_get", null)).resolves.toEqual(EMPTY_TYPOGRAPHY);
   });
+});
 
-  it("rejects sizes outside 8..32 px", async () => {
+describe("cli", () => {
+  it("shows, sets, unsets and resets", async () => {
     const { harness } = await load();
-    dispose = () => harness.lifecycle.dispose();
-    await expect(harness.behavior.setSettings({ uiSize: "40" })).rejects.toThrow(/8 to 32/);
-    await expect(harness.behavior.setSettings({ codeSize: "huge" })).rejects.toThrow(/8 to 32/);
+    const run = (argv: string[]) => harness.behavior.runCli(argv);
+
+    expect((await run(["show"])).stdout).toMatch(/^Interface font\s+\(theme\)$/m);
+
+    const set = await run(["set", "codeFont", "JetBrains", "Mono"]);
+    expect(set.exitCode).toBe(0);
+    expect(set.stdout).toMatch(/^Code font\s+JetBrains Mono$/m);
+
+    const size = await run(["set", "uiSize", "14", "--json"]);
+    expect(JSON.parse(size.stdout ?? "")).toMatchObject({ codeFont: "JetBrains Mono", uiSize: 14 });
+
+    expect((await run(["set", "uiSize", "99"])).exitCode).toBe(1);
+    expect((await run(["set", "uiFont", "x}body{"])).stderr).toBe(FAMILY_MESSAGE);
+    expect((await run(["set", "nope", "x"])).stderr).toContain('Unknown key "nope"');
+
+    const unset = await run(["unset", "codeFont", "--json"]);
+    expect(JSON.parse(unset.stdout ?? "")).toMatchObject({ codeFont: "", uiSize: 14 });
+
+    const reset = await run(["reset", "--json"]);
+    expect(JSON.parse(reset.stdout ?? "")).toEqual(EMPTY_TYPOGRAPHY);
+    expect((await run([])).stdout).toContain("Usage:");
   });
 });
