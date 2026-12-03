@@ -11,6 +11,8 @@ import {
   buildTypographyCss,
   customizedRegions,
   effectiveFamily,
+  isDevPluginId,
+  pluginIdFromPackageName,
   roleFontKeys,
   familyList,
   isEmptyTypography,
@@ -72,6 +74,19 @@ describe("normalizeTypography", () => {
     expect(typographyEquals(a, { ...EMPTY_TYPOGRAPHY, uiFont: "Geist", uiSize: 14 })).toBe(true);
     expect(typographyEquals(a, EMPTY_TYPOGRAPHY)).toBe(false);
     expect(isEmptyTypography(EMPTY_TYPOGRAPHY)).toBe(true);
+  });
+});
+
+describe("pluginIdFromPackageName", () => {
+  it("derives the id the way bb does", () => {
+    expect(pluginIdFromPackageName("bb-plugin-tiger-typography")).toBe("tiger-typography");
+    expect(pluginIdFromPackageName("@acme/bb-plugin-Notes_v2")).toBe("notes-v2");
+    expect(pluginIdFromPackageName("bb-plugin-tiger-typography-dev")).toBe("tiger-typography-dev");
+    expect(() => pluginIdFromPackageName("bb-plugin-")).toThrow(/No plugin id/);
+  });
+  it("recognizes a local development copy", () => {
+    expect(isDevPluginId("tiger-typography-dev")).toBe(true);
+    expect(isDevPluginId("tiger-typography")).toBe(false);
   });
 });
 

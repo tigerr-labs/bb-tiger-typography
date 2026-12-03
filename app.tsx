@@ -19,11 +19,24 @@ import {
   useRealtimeConnectionState,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
+import { name as packageName } from "./package.json";
 import type { rpcContract } from "./server";
 import { TypographyOverview } from "./components/typography-overview";
 import { TypographyPage } from "./components/typography-page";
 import { getTypographySnapshot, setSavedTypography, useTypographySnapshot } from "./store";
-import { COARSE_QUERY, PANEL_PATH, THEME_TOKENS, TYPOGRAPHY_CHANNEL, buildTypographyCss, normalizeTypography } from "./typography";
+import {
+  COARSE_QUERY,
+  PANEL_PATH,
+  THEME_TOKENS,
+  TYPOGRAPHY_CHANNEL,
+  buildTypographyCss,
+  isDevPluginId,
+  normalizeTypography,
+  pluginIdFromPackageName,
+} from "./typography";
+
+/** This plugin's id, as bb derives it from package.json; a dev checkout has its own. */
+const PLUGIN_ID = pluginIdFromPackageName(packageName);
 
 /** bb's own theme <style>; its content changes when the palette changes. */
 const APP_THEME_STYLE_ID = "bb-app-theme";
@@ -143,10 +156,11 @@ export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "styles", component: TypographyStyles });
   app.slots.navPanel({
     id: "typography",
-    title: "Typography",
+    title: isDevPluginId(PLUGIN_ID) ? "Typography (dev)" : "Typography",
     // The plugin's own glyph, declared in package.json under
-    // bb.branding.experimental_icons; a built-in name such as "TextWrap" works too.
-    icon: "tiger-typography/type",
+    // bb.branding.experimental_icons and namespaced by the plugin id; a
+    // built-in name such as "TextWrap" works too.
+    icon: `${PLUGIN_ID}/type`,
     path: PANEL_PATH,
     component: TypographyPage,
   });

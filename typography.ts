@@ -73,6 +73,28 @@ export const EMPTY_TYPOGRAPHY: Typography = {
   codeSize: null,
 };
 
+/**
+ * bb's plugin id for a package name: drop the npm scope and a `bb-plugin-`
+ * prefix, lowercase, non-alphanumerics to `-`, trim. The frontend needs it
+ * at registration time (the rail icon is `<pluginId>/<glyph>`), so it reads
+ * package.json's name instead of waiting for the `experimental_usePluginId` hook.
+ */
+export function pluginIdFromPackageName(packageName: string): string {
+  const id = packageName
+    .replace(/^@[^/]+\//, "")
+    .replace(/^bb-plugin-/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (id === "") throw new Error(`No plugin id in package name "${packageName}"`);
+  return id;
+}
+
+/** A local development copy (see scripts/dev-name.mjs) runs beside the published plugin. */
+export function isDevPluginId(pluginId: string): boolean {
+  return pluginId.endsWith("-dev");
+}
+
 /** Realtime channel the server publishes after every write; the payload is the stored Typography. */
 export const TYPOGRAPHY_CHANNEL = "typography-changed";
 

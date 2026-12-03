@@ -64,17 +64,20 @@ const LABELS: Record<TypographyKey, string> = {
   terminalFont: "Terminal font",
 };
 
-const USAGE = [
-  "Usage:",
-  "  bb tiger-typography show [--json]",
-  "  bb tiger-typography set <key> <value>",
-  "  bb tiger-typography unset <key>",
-  "  bb tiger-typography reset",
-  "",
-  `Keys: ${TYPOGRAPHY_KEYS.join(", ")}`,
-  "Fonts take a family name or a CSS family list; sizes are px, 8 to 32.",
-  "Area fonts (sidebar, header, chat, composer, panel) inherit uiFont when empty.",
-].join("\n");
+/** The CLI is named after the plugin id, so a dev checkout gets `bb tiger-typography-dev`. */
+function usageFor(command: string): string {
+  return [
+    "Usage:",
+    `  ${command} show [--json]`,
+    `  ${command} set <key> <value>`,
+    `  ${command} unset <key>`,
+    `  ${command} reset`,
+    "",
+    `Keys: ${TYPOGRAPHY_KEYS.join(", ")}`,
+    "Fonts take a family name or a CSS family list; sizes are px, 8 to 32.",
+    "Area fonts (sidebar, header, chat, composer, panel) inherit uiFont when empty.",
+  ].join("\n");
+}
 
 function isTypographyKey(value: string): value is TypographyKey {
   return (TYPOGRAPHY_KEYS as readonly string[]).includes(value);
@@ -92,6 +95,9 @@ export function formatTypography(value: Typography): string {
 }
 
 export default function tigerTypography(bb: BbPluginApi) {
+  const command = `bb ${bb.pluginId}`;
+  const USAGE = usageFor(command);
+
   async function read(): Promise<Typography> {
     return normalizeTypography(await bb.storage.kv.get<Typography>(KV_KEY));
   }
@@ -108,13 +114,13 @@ export default function tigerTypography(bb: BbPluginApi) {
   });
 
   bb.cli.register({
-    name: "tiger-typography",
+    name: bb.pluginId,
     summary: "Show or change bb's interface, code and terminal fonts and sizes",
     commands: [
-      { name: "show", summary: "Print the current values", usage: "bb tiger-typography show [--json]" },
-      { name: "set", summary: "Set a font or size", usage: "bb tiger-typography set <key> <value>" },
-      { name: "unset", summary: "Back to the theme value for one key", usage: "bb tiger-typography unset <key>" },
-      { name: "reset", summary: "Back to the theme for everything", usage: "bb tiger-typography reset" },
+      { name: "show", summary: "Print the current values", usage: `${command} show [--json]` },
+      { name: "set", summary: "Set a font or size", usage: `${command} set <key> <value>` },
+      { name: "unset", summary: "Back to the theme value for one key", usage: `${command} unset <key>` },
+      { name: "reset", summary: "Back to the theme for everything", usage: `${command} reset` },
     ],
     async run(argv) {
       const json = argv.includes("--json");

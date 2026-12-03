@@ -193,6 +193,17 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
   value for the whole interface because it is token-driven, not container-
   driven. Code and Terminal keep a single target; the map is not selectable
   there.
+- **Dev identity.** One plugin id installs once, and the id is the package
+  name minus `bb-plugin-`. `scripts/dev-name.mjs on|off|check` renames the
+  checkout to `bb-plugin-tiger-typography-dev` (id `tiger-typography-dev`)
+  and back, keeping the originals under `bbDevOriginal`. Everything that
+  carries the id derives it: the rail icon reads package.json's name at build
+  time (`pluginIdFromPackageName`, the same algorithm bb uses, because the
+  app builder has no plugin id at registration time), the CLI registers as
+  `bb.pluginId`, storage and localStorage keys already used the id. The dev
+  manifest declares `skills: []` so the published skill is not injected
+  twice. `npm run check` and `prepublishOnly` fail while the dev identity
+  is on.
 - **Editor over form.** Three tabs (Interface, Code, Terminal), each with a
   combobox (installed fonts, suggestions with an installed/not-installed
   badge, generic families, free text), a size slider where bb exposes a size,

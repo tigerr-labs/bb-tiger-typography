@@ -86,6 +86,37 @@ bb tiger-typography unset uiSize
 `npm run types:check` fails when the pinned `@get-bb/plugin-sdk` no longer
 matches the bb you run; `bb plugin types` repins it.
 
+### Developing beside the published plugin
+
+bb derives the plugin id from the package name and installs one id once, so a
+checkout cannot be installed while `npm:bb-plugin-tiger-typography` is. Give
+the checkout its own identity instead:
+
+```sh
+npm run dev:on         # package name → bb-plugin-tiger-typography-dev, id tiger-typography-dev,
+                       # title "Tiger Typography (dev)", no skill, private
+bb plugin install .    # once; the published plugin stays installed from npm
+npm run dev            # rebuild + reload on every save
+npm run dev:off        # restore the published identity before committing or publishing
+```
+
+The rail icon, the CLI (`bb tiger-typography-dev`), storage and settings all
+follow the id, so the two copies never share state. They do write the same
+CSS tokens, so disable one while you look at the other:
+`bb plugin disable tiger-typography`. `npm run check` and `npm publish`
+refuse to run while the dev identity is on; `git status` shows it as a
+package.json change.
+
+To move your own bb from the path install to the npm one, save the values
+first, since removing a plugin deletes its storage:
+
+```sh
+bb tiger-typography show --json > typography.json
+bb plugin remove tiger-typography
+bb plugin install npm:bb-plugin-tiger-typography@^0.1.0
+bb tiger-typography set uiFont "…"   # re-apply what typography.json held
+```
+
 ## How the pieces fit
 
 1. The overlay loads the saved record over RPC (seeded from a per-window

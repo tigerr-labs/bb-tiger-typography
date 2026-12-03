@@ -104,10 +104,13 @@
   },
   "scripts": {
     "dev": "bb plugin dev .",
+    "dev:on": "node scripts/dev-name.mjs on",
+    "dev:off": "node scripts/dev-name.mjs off",
     "build": "bb plugin build .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
     "types:check": "bb plugin types --check",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "node scripts/dev-name.mjs check && npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "node scripts/dev-name.mjs check"
   }
 }

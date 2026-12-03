@@ -53,6 +53,12 @@ describe("rpc", () => {
 });
 
 describe("cli", () => {
+  it("registers under the plugin id, so a dev checkout gets its own command", async () => {
+    const { harness } = await load();
+    expect(harness.inspection.registrations.cli).toMatchObject({ name: "tiger-typography" });
+    expect((await harness.behavior.runCli([])).stdout).toContain("bb tiger-typography show");
+  });
+
   it("shows, sets, unsets and resets", async () => {
     const { harness } = await load();
     const run = (argv: string[]) => harness.behavior.runCli(argv);
