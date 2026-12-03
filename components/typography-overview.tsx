@@ -6,7 +6,7 @@ import { useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import type { rpcContract } from "../server";
 import { setSavedTypography, useTypographySnapshot } from "../store";
-import { PANEL_PATH, ROLES, normalizeTypography } from "../typography";
+import { PANEL_PATH, ROLES, customizedRegions, normalizeTypography } from "../typography";
 
 export function TypographyOverview() {
   const rpc = useRpc<typeof rpcContract>();
@@ -29,12 +29,14 @@ export function TypographyOverview() {
         {ROLES.map((role) => {
           const font = saved === null ? "Loading…" : saved[role.fontKey] || "Theme default";
           const size = role.sizeKey === null || saved === null ? null : saved[role.sizeKey];
+          const areas = role.id === "ui" && saved !== null ? customizedRegions(saved).length : 0;
           return (
             <div key={role.id} className="contents">
               <dt className="text-muted-foreground">{role.title}</dt>
               <dd className="text-foreground">
                 <span style={saved?.[role.fontKey] ? { fontFamily: `var(${role.token})` } : undefined}>{font}</span>
                 {size !== null ? <span className="text-muted-foreground"> · {size} px</span> : null}
+                {areas > 0 ? <span className="text-muted-foreground"> · {areas} {areas === 1 ? "area" : "areas"} with their own font</span> : null}
               </dd>
             </div>
           );

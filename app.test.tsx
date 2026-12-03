@@ -103,9 +103,10 @@ describe("Typography page", () => {
     // Interface has a font and Code a size in SAVED; Terminal is untouched.
     expect(tabs.map((tab) => within(tab).queryByLabelText("customized") !== null)).toEqual([true, true, false]);
     expect(slot.getByText("Sidebar and navigation")).toBeTruthy();
-    const map = slot.getByRole("img", { name: /highlighted areas use the interface font/i });
-    expect(within(map).getByLabelText("Sidebar (affected)")).toBeTruthy();
+    const map = slot.getByRole("radiogroup", { name: /highlighted areas use the whole interface font/i });
+    expect(within(map).getByRole("radio", { name: "Sidebar (affected)" })).toBeTruthy();
     expect(within(map).getByLabelText("Terminal")).toBeTruthy();
+    expect(slot.getByRole("radiogroup", { name: "Interface areas" })).toBeTruthy();
     slot.lifecycle.unmount();
   });
 
@@ -160,6 +161,39 @@ describe("Typography page", () => {
     slot.lifecycle.unmount();
     await waitFor(() => expect(styleText()).not.toContain("Fira Code"));
     expect(slot.inspection.rpcCalls.map((call) => call.method)).not.toContain("typography_set");
+    styles.lifecycle.unmount();
+  });
+
+  it("targets one interface area from the map, inherits the interface font, and writes the area rule", async () => {
+    const styles = mount(overlay);
+    await waitFor(() => expect(styleText()).toContain("Inter Display"));
+    const slot = mountPage();
+    await slot.findByText("All changes saved");
+
+    // Pick the sidebar on the map; the picker, note and specimen follow.
+    const map = slot.getByRole("radiogroup", { name: /map of the bb window/i });
+    fireEvent.click(within(map).getByRole("radio", { name: "Sidebar (affected)" }));
+    const input = slot.getByRole("combobox", { name: "Sidebar font" });
+    expect((input as HTMLInputElement).placeholder).toBe("Interface font");
+    expect(slot.getByText("Interface font · Inter Display")).toBeTruthy();
+    expect(slot.getByText("Text size is set once, for the whole interface.")).toBeTruthy();
+    expect(within(map).getByRole("radio", { name: "Sidebar (affected)" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(map).getByRole("radio", { name: "Chat" }).getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Geist" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(styleText()).toContain('[data-sidebar="panel"]'));
+    expect(styleText()).toContain('--font-sans:"Geist", sans-serif!important;font-family:"Geist", sans-serif!important');
+    expect(styleText()).toContain(':root{--font-sans:"Inter Display", sans-serif!important}');
+    // The chip row and the map both mark the area as having its own font.
+    expect(within(slot.getByRole("radiogroup", { name: "Interface areas" })).getByRole("radio", { name: /Sidebar/ }).textContent).toContain("Geist");
+    expect(within(map).getByRole("radio", { name: "Sidebar (affected), own font" })).toBeTruthy();
+
+    fireEvent.click(slot.getByRole("button", { name: "Save" }));
+    await slot.findByText("Saved");
+    expect(slot.inspection.rpcCalls.find((call) => call.method === "typography_set")?.input).toEqual({ ...SAVED, sidebarFont: "Geist" });
+    slot.lifecycle.unmount();
     styles.lifecycle.unmount();
   });
 

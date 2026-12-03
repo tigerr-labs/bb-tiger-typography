@@ -49,6 +49,31 @@ wins with `:root { --token: value !important }` whatever the order. Watching
 that element's text with a `MutationObserver` is how this plugin follows a
 palette switch.
 
+### Where each interface area lives (bb 0.50.1)
+
+Area fonts need a container per area. These are the markers bb's own code
+puts on them (`apps/app/src`), chosen over Tailwind classes wherever an
+attribute exists; the header has none, so it uses the class AppPageHeader
+always emits. Re-check after a bb upgrade (`REGION_SELECTORS` in
+`typography.ts`; the typography tests pin the selectors).
+
+| Area | Selector | Source |
+| --- | --- | --- |
+| Sidebar | `[data-sidebar="panel"]` | `components/ui/sidebar.tsx` (the fixed panel; the mobile drawer carries the same attribute) |
+| Thread header | `header.\@container\/page-header`, `[data-thread-header-rows]` | `components/layout/AppPageHeader.tsx` (`@container/page-header` is unconditional; `bg-surface-scrim` is not, the macOS title-bar variant drops it), `components/plugin/PluginThreadHeaderRows.tsx` |
+| Chat | `[data-timeline-row-list="top-level"]` | `components/thread/timeline/ThreadTimelineRows.tsx`; the same marker Pinch Zoom scales |
+| Composer | `[data-promptbox-shell]`, `form[data-promptbox]` | `components/promptbox/FollowUpPromptBox.tsx` and `NewThreadPromptBox.tsx` |
+| Panel | `aside[data-surface-tone="sidebar"]` | `components/secondary-panel/ThreadSecondaryPanel.tsx` (tabs, file preview chrome, plugin tabs, terminals) |
+
+Each rule sets both `--font-sans` (for descendants using the `font-sans`
+utility) and `font-family` (for text that only inherits). Code keeps
+`--font-mono` / `--diffs-font-family` and terminals `--font-terminal`, so an
+area font never reaches them. Menus, popovers, dialogs and the Settings route
+are portaled or routed outside every area and take the base interface font.
+The Preview section marks its samples with
+`data-tiger-typography-region="<area>"`, which every selector list includes,
+so a sample shows exactly what the real area gets.
+
 Nothing in bb's own settings sets fonts or text size: typography is a theme
 concern (`bb theme` CSS), and the desktop app only has window-level zoom
 (`apps/desktop/src/desktop-zoom.ts`, persisted `zoomFactor`). That gap is what
@@ -160,6 +185,14 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
   settings page keeps a summary and a button, so bb's convention (every plugin
   has a settings page) still holds. Theme Preview, Tasks and Docs use the same
   page shape: outer scroll region, `max-w-3xl` column, `px-4 md:px-5`.
+- **Interface by area.** The Interface tab is one role with six targets:
+  the whole interface plus sidebar, thread header, chat, composer and panel.
+  The chip row and the window map are the same radio group; a dot marks
+  areas with their own font. An area inherits the interface font when empty
+  (the picker says "Interface font · <family>"), and text size stays one
+  value for the whole interface because it is token-driven, not container-
+  driven. Code and Terminal keep a single target; the map is not selectable
+  there.
 - **Editor over form.** Three tabs (Interface, Code, Terminal), each with a
   combobox (installed fonts, suggestions with an installed/not-installed
   badge, generic families, free text), a size slider where bb exposes a size,
@@ -231,6 +264,9 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
 
 1. Line height, bold weight and OpenType features per role (port from
    Typography's `css.ts`).
+1. Per-area text size (would need per-container `--text-*` overrides and a
+   check that bb's virtualized lists tolerate it), and a Code breakdown
+   (chat code vs panel code) on the same target model.
 2. Font previews drawn with the real family in the picker already work for
    installed fonts; add a "sample sentence" setting and weight/style previews
    like Fonts' `PreviewSelect`.

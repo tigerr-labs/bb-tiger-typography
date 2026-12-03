@@ -7,6 +7,9 @@ Pick the fonts and text sizes bb uses, see where each one lands before you save,
 - **One tab per role**: Interface, Code and Terminal. Each has a font picker,
   a map of the bb window with the affected areas highlighted, the list of what
   changes, and a specimen in the chosen font.
+- **Interface broken down by area.** Click the sidebar, thread header, chat,
+  composer or panel on the map to give that area its own font; the rest keeps
+  the interface font. A dot on the map marks areas that have one.
 - **A real picker**: search the fonts installed on this device, pick from
   suggestions that say whether they are installed, choose a portable generic
   family, or type any family name.

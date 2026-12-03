@@ -14,6 +14,7 @@ bb window at once; an empty value keeps the theme's own typography.
 bb tiger-typography show                              # current values (add --json for code)
 bb tiger-typography set uiFont "Inter Display"        # interface font (--font-sans)
 bb tiger-typography set uiSize 14                     # interface base text size in px (theme: 13)
+bb tiger-typography set sidebarFont "Geist"           # one area only; also headerFont, chatFont, composerFont, panelFont
 bb tiger-typography set codeFont "Berkeley Mono"      # code, diffs, file paths (--font-mono)
 bb tiger-typography set codeSize 12.5                 # inline code, code blocks, source and diff viewers
 bb tiger-typography set terminalFont "MesloLGS NF"    # integrated terminal (--font-terminal)
@@ -21,13 +22,18 @@ bb tiger-typography unset codeSize                    # back to the theme size f
 bb tiger-typography reset                             # back to the theme for everything
 ```
 
-Keys: `uiFont`, `uiSize`, `codeFont`, `codeSize`, `terminalFont`.
+Keys: `uiFont`, `uiSize`, `sidebarFont`, `headerFont`, `chatFont`, `composerFont`,
+`panelFont`, `codeFont`, `codeSize`, `terminalFont`.
 
 ## Rules
 
 - A font is one family name (quoted automatically, generic fallback added) or
   a complete CSS family list containing a comma, used as written. Names with
   `; { } < > \` are rejected.
+- Area fonts (`sidebarFont`, `headerFont`, `chatFont`, `composerFont`,
+  `panelFont`) override `uiFont` for that part of the window only and inherit
+  it when empty. Menus, dialogs and settings always use `uiFont`. Code and
+  terminals inside an area keep `codeFont` / `terminalFont`.
 - Sizes are 8 to 32 px. The interface size scales every bb text token by the
   same ratio, so headings and labels keep their proportions. On phones the
   composer never drops below 16px, because iOS zooms into smaller fields.

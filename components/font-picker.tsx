@@ -1,4 +1,4 @@
-// A combobox for one role's font: type any family name, or pick from fonts
+// A combobox for one target's font: type any family name, or pick from fonts
 // installed on this device, curated suggestions and generic CSS families.
 // Each option is drawn in its own typeface and says whether it is installed.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -11,10 +11,14 @@ import type { Role } from "../typography";
 
 interface FontPickerProps {
   role: Role;
-  /** The stored family ("" keeps the theme). */
+  /** The picker's label, such as "Sidebar font". */
+  label: string;
+  /** The stored family ("" inherits). */
   value: string;
-  /** What the theme resolves the token to, for the empty state. */
-  themeFamily: string;
+  /** What an empty value means here: "Theme default" or "Interface font". */
+  inheritLabel: string;
+  /** The family an empty value resolves to, for the empty state. */
+  inheritFamily: string;
   installed: readonly string[] | null;
   onChange(value: string): void;
 }
@@ -27,19 +31,13 @@ const GROUP_LABELS: Record<FontOption["kind"], string> = {
   manual: "",
 };
 
-function optionLabel(option: FontOption): string {
-  if (option.kind === "theme") return "Theme default";
-  if (option.kind === "manual") return `Use “${option.family}”`;
-  return option.family;
-}
-
 function optionStyle(option: FontOption, generic: string): React.CSSProperties | undefined {
   if (option.kind === "theme" || option.family === "") return undefined;
   if (option.kind === "generic") return { fontFamily: option.family };
   return { fontFamily: `"${option.family.replace(/"/g, "")}", ${generic}` };
 }
 
-export function FontPicker({ role, value, themeFamily, installed, onChange }: FontPickerProps) {
+export function FontPicker({ role, label, value, inheritLabel, inheritFamily, installed, onChange }: FontPickerProps) {
   const id = useId();
   const container = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -78,17 +76,23 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
     setOpen(false);
   };
 
+  const optionLabel = (option: FontOption): string => {
+    if (option.kind === "theme") return inheritLabel;
+    if (option.kind === "manual") return `Use “${option.family}”`;
+    return option.family;
+  };
+
   const availability = value === "" ? null : detectAvailability(value);
   const summary =
     value === ""
-      ? `Theme default · ${themeFamily || "inherited"}`
+      ? `${inheritLabel} · ${inheritFamily || "inherited"}`
       : availability === "installed"
         ? "Installed on this device"
         : availability === "bundled"
           ? "Bundled with bb, available everywhere"
-        : availability === "missing"
-          ? "Not installed on this device; the fallback shows instead"
-          : "Type a family name, or choose from the list";
+          : availability === "missing"
+            ? "Not installed on this device; the fallback shows instead"
+            : "Type a family name, or choose from the list";
 
   return (
     <div
@@ -101,7 +105,7 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
         setQuery("");
       }}
     >
-      <Label htmlFor={`${id}-input`}>{role.title} font</Label>
+      <Label htmlFor={`${id}-input`}>{label}</Label>
       <div className="relative">
         <Input
           id={`${id}-input`}
@@ -110,8 +114,8 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
           aria-expanded={open}
           aria-controls={open ? `${id}-listbox` : undefined}
           aria-activedescendant={open ? `${id}-option-${activeIndex}` : undefined}
-          // Closed and empty: the field itself says "Theme default"; open: the search hint.
-          placeholder={open ? "Search fonts or type a family name" : "Theme default"}
+          // Closed and empty: the field itself says what it inherits; open: the search hint.
+          placeholder={open ? "Search fonts or type a family name" : inheritLabel}
           autoComplete="off"
           spellCheck={false}
           value={open ? query : value || ""}
@@ -144,7 +148,7 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
           <ul
             id={`${id}-listbox`}
             role="listbox"
-            aria-label={`${role.title} font options`}
+            aria-label={`${label} options`}
             className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
           >
             {options.length === 0 ? (
@@ -178,7 +182,7 @@ export function FontPicker({ role, value, themeFamily, installed, onChange }: Fo
                         <span className="block truncate text-xs text-muted-foreground">{GENERIC_NOTES[option.family]}</span>
                       ) : null}
                     </span>
-                    {option.kind === "theme" ? <span className="text-xs text-muted-foreground">{themeFamily}</span> : null}
+                    {option.kind === "theme" ? <span className="text-xs text-muted-foreground">{inheritFamily}</span> : null}
                     {option.monospace === true && option.kind === "installed" ? <Badge variant="outline">mono</Badge> : null}
                     {option.availability === "installed" && option.kind !== "installed" ? <Badge variant="secondary">installed</Badge> : null}
                     {option.availability === "bundled" ? <Badge variant="secondary">bundled with bb</Badge> : null}

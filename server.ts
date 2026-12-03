@@ -31,6 +31,11 @@ const size = z.number().refine((value) => isValidSize(value), SIZE_MESSAGE).null
 
 export const typographySchema = z.object({
   uiFont: family,
+  sidebarFont: family,
+  headerFont: family,
+  chatFont: family,
+  composerFont: family,
+  panelFont: family,
   codeFont: family,
   terminalFont: family,
   uiSize: size,
@@ -49,6 +54,11 @@ const KV_KEY = "typography";
 const LABELS: Record<TypographyKey, string> = {
   uiFont: "Interface font",
   uiSize: "Interface size",
+  sidebarFont: "Sidebar font",
+  headerFont: "Thread header font",
+  chatFont: "Chat font",
+  composerFont: "Composer font",
+  panelFont: "Panel font",
   codeFont: "Code font",
   codeSize: "Code size",
   terminalFont: "Terminal font",
@@ -63,6 +73,7 @@ const USAGE = [
   "",
   `Keys: ${TYPOGRAPHY_KEYS.join(", ")}`,
   "Fonts take a family name or a CSS family list; sizes are px, 8 to 32.",
+  "Area fonts (sidebar, header, chat, composer, panel) inherit uiFont when empty.",
 ].join("\n");
 
 function isTypographyKey(value: string): value is TypographyKey {

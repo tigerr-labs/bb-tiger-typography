@@ -1,8 +1,11 @@
 // bb's own renderers under the live typography (draft or saved), so the
-// user sees a chat message, a source file and a terminal line exactly as the
-// app will draw them.
+// user sees each area exactly as the app will draw it. Every sample carries
+// the plugin's region attribute, which the overlay's area rules target
+// alongside bb's real containers, so an area font shows up here too.
 import { Markdown, experimental_SourceCode as SourceCode } from "@get-bb/plugin-sdk/app";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { REGION_ATTRIBUTE, type InterfaceRegion } from "../typography";
 
 const MARKDOWN_SAMPLE = `### Sphinx of black quartz, judge my vow
 
@@ -28,6 +31,8 @@ const TERMINAL_SAMPLE = `❯ git status --short
 ?? components/font-picker.tsx
 ❯ npm test  ✔ 24 passed  ▸ 0.6s`;
 
+const SIDEBAR_ROWS = ["Set up the typography plugin", "Fix the composer overlap", "Review marketplace entries", "Release notes for 0.2"];
+
 function Sample({ label, uses, children }: { label: string; uses: string; children: ReactNode }) {
   return (
     <div className="space-y-2">
@@ -40,18 +45,60 @@ function Sample({ label, uses, children }: { label: string; uses: string; childr
   );
 }
 
+/** A box styled like one of bb's areas, carrying the region marker. */
+function Area({ region, className, children }: { region: InterfaceRegion; className?: string; children: ReactNode }) {
+  return (
+    <div {...{ [REGION_ATTRIBUTE]: region }} className={cn("rounded-md border border-border", className)}>
+      {children}
+    </div>
+  );
+}
+
 export function TypographyPreview() {
   return (
     <div className="space-y-5 rounded-md border border-border bg-surface-recessed/70 p-3">
-      <Sample label="Chat message" uses="Interface font and size · code font for inline code and blocks">
-        <div className="rounded-md border border-border bg-background px-3 py-2">
-          <Markdown content={MARKDOWN_SAMPLE} />
+      <Sample label="Sidebar and thread header" uses="Sidebar font · thread header font">
+        <div className="grid gap-2 md:grid-cols-[minmax(0,180px)_1fr]">
+          <Area region="sidebar" className="bg-sidebar px-2 py-2 text-sidebar-foreground">
+            <p className="px-1 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Today</p>
+            <ul className="space-y-0.5">
+              {SIDEBAR_ROWS.map((row, index) => (
+                <li key={row} className={cn("truncate rounded px-1 py-0.5 text-sm", index === 0 && "bg-state-active")}>
+                  {row}
+                </li>
+              ))}
+            </ul>
+          </Area>
+          <Area region="header" className="flex items-center justify-between bg-surface-scrim px-3 py-2">
+            <span className="truncate text-sm font-medium text-foreground">Set up the typography plugin</span>
+            <span className="text-xs text-muted-foreground">main · 2 files changed</span>
+          </Area>
         </div>
       </Sample>
-      <Sample label="File preview" uses="Code font and size, as in file previews and diffs">
-        <div className="overflow-hidden rounded-md border border-border">
+      <Sample label="Chat message" uses="Chat font · code font for inline code and blocks">
+        <Area region="chat" className="bg-background px-3 py-2">
+          <Markdown content={MARKDOWN_SAMPLE} />
+        </Area>
+      </Sample>
+      <Sample label="Composer" uses="Composer font">
+        <Area region="composer" className="bg-background px-3 py-2">
+          <p className="text-sm text-muted-foreground">Ask anything, or describe the change you want…</p>
+          <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="rounded border border-border px-1.5 py-0.5">Claude</span>
+            <span className="rounded border border-border px-1.5 py-0.5">Default</span>
+            <span className="ml-auto rounded bg-foreground px-2 py-0.5 text-background">Send</span>
+          </div>
+        </Area>
+      </Sample>
+      <Sample label="Panel and file preview" uses="Panel font for the tabs · code font and size in the file">
+        <Area region="panel" className="overflow-hidden bg-sidebar">
+          <div className="flex items-center gap-3 border-b border-border px-3 py-1.5 text-xs text-sidebar-foreground">
+            <span className="font-medium text-foreground">sample.ts</span>
+            <span className="text-muted-foreground">Terminal</span>
+            <span className="text-muted-foreground">Browser</span>
+          </div>
           <SourceCode content={CODE_SAMPLE} path="sample.ts" />
-        </div>
+        </Area>
       </Sample>
       <Sample label="Terminal" uses="Terminal font · size is bb's 12 px">
         <pre

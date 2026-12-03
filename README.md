@@ -9,8 +9,10 @@ Plugin id: `tiger-typography`.
 
 - `package.json` — the plugin manifest (`bb.*`), SDK pin, scripts.
 - `typography.ts` — the pure model shared by both sides: the `Typography`
-  record, validation, `buildTypographyCss()`, and `ROLES` (what each font
-  reaches). Unit-tested without bb.
+  record (a font per role plus one per interface area), validation,
+  `buildTypographyCss()`, `ROLES` and their `targets` (what each font
+  reaches), and `REGION_SELECTORS` (where each area lives in bb's DOM).
+  Unit-tested without bb.
 - `fonts.ts` — font choices: installed fonts (Local Font Access API), curated
   suggestions, generic families, canvas-based "is it installed" detection.
 - `store.ts` — per-window `saved` / `draft` store shared by the overlay and
@@ -24,8 +26,8 @@ Plugin id: `tiger-typography`.
   current values and opens that page.
 - `components/typography-page.tsx` — the Typography page: editor + preview.
 - `components/typography-overview.tsx` — the settings-page summary and button.
-- `components/typography-settings.tsx` — the editor (tabs per role, picker,
-  size slider, app map, chips, specimen, save bar).
+- `components/typography-settings.tsx` — the editor (tabs per role, area
+  chips, picker, size slider, selectable app map, specimen, save bar).
 - `components/font-picker.tsx`, `components/app-map.tsx`,
   `components/typography-preview.tsx` — the picker combobox, the window map,
   and bb's own renderers under the live values.
@@ -57,6 +59,7 @@ bb tiger-typography show
 bb tiger-typography set uiFont "Inter Display"
 bb tiger-typography set codeFont "Berkeley Mono"
 bb tiger-typography set uiSize 14
+bb tiger-typography set sidebarFont "Geist"     # one area; headerFont, chatFont, composerFont, panelFont too
 bb tiger-typography unset uiSize
 ```
 
@@ -87,8 +90,11 @@ matches the bb you run; `bb plugin types` repins it.
 - `app.tsx` imports only types from `server.ts`; shared constants live in
   `typography.ts` so the server bundle never lands in the app bundle.
 - The overlay overrides bb's tokens with `:root { … !important }` so it wins
-  over the theme stylesheet, which is the last one in `<head>`. Never set
-  colors here; palettes stay the theme's job.
+  over the theme stylesheet, which is the last one in `<head>`. An area font
+  re-declares `--font-sans` and `font-family` on that area's container
+  (`REGION_SELECTORS`); those selectors are the one place this plugin depends
+  on bb's DOM, so re-check them after a bb upgrade. Never set colors here;
+  palettes stay the theme's job.
 - Read the theme's token values with the plugin's own `<style>` emptied, so a
   re-apply never scales the plugin's previous output.
 - Style plugin UI with host token classes (`text-foreground`, `border-border`,

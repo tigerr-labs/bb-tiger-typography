@@ -9,11 +9,19 @@
 //   --text-*         Tailwind text-size tokens bb overrides for its dense desktop copy
 // The active theme sets these in `:root, .light` / `.dark` from a <style> that
 // is the last stylesheet in <head>. This plugin layers a second <style> on top
-// and wins with `:root { … !important }`, so palettes keep working.
+// and wins with `:root { … !important }`, so palettes keep working. Interface
+// areas (sidebar, header, chat, composer, panel) get their own font by
+// re-declaring `--font-sans` and `font-family` on that area's container.
 
 export interface Typography {
-  /** Interface font family (`--font-sans`). Empty keeps the theme font. */
+  /** Interface font family (`--font-sans`), the base for every area. Empty keeps the theme font. */
   uiFont: string;
+  /** Per-area interface fonts; empty inherits `uiFont`. */
+  sidebarFont: string;
+  headerFont: string;
+  chatFont: string;
+  composerFont: string;
+  panelFont: string;
   /** Code font family (`--font-mono`). Empty keeps the theme font. */
   codeFont: string;
   /** Terminal font family (`--font-terminal`). Empty keeps the theme font. */
@@ -24,15 +32,41 @@ export interface Typography {
   codeSize: number | null;
 }
 
-export const FONT_KEYS = ["uiFont", "codeFont", "terminalFont"] as const;
+export const FONT_KEYS = [
+  "uiFont",
+  "sidebarFont",
+  "headerFont",
+  "chatFont",
+  "composerFont",
+  "panelFont",
+  "codeFont",
+  "terminalFont",
+] as const;
 export const SIZE_KEYS = ["uiSize", "codeSize"] as const;
 export type FontKey = (typeof FONT_KEYS)[number];
 export type SizeKey = (typeof SIZE_KEYS)[number];
 export type TypographyKey = FontKey | SizeKey;
-export const TYPOGRAPHY_KEYS: readonly TypographyKey[] = [...FONT_KEYS, ...SIZE_KEYS];
+/** Every key, in the order the CLI prints them. */
+export const TYPOGRAPHY_KEYS: readonly TypographyKey[] = [
+  "uiFont",
+  "uiSize",
+  "sidebarFont",
+  "headerFont",
+  "chatFont",
+  "composerFont",
+  "panelFont",
+  "codeFont",
+  "codeSize",
+  "terminalFont",
+];
 
 export const EMPTY_TYPOGRAPHY: Typography = {
   uiFont: "",
+  sidebarFont: "",
+  headerFont: "",
+  chatFont: "",
+  composerFont: "",
+  panelFont: "",
   codeFont: "",
   terminalFont: "",
   uiSize: null,
@@ -160,6 +194,50 @@ export function isEmptyTypography(value: Typography): boolean {
   return typographyEquals(value, EMPTY_TYPOGRAPHY);
 }
 
+// ---------------------------------------------------------------------------
+// Regions: bb's layout areas, and the interface areas that take their own font.
+// ---------------------------------------------------------------------------
+
+/** Regions of bb's layout, drawn by the editor's app map. */
+export type Region =
+  | "sidebar"
+  | "header"
+  | "chat"
+  | "chat-code"
+  | "composer"
+  | "panel"
+  | "panel-code"
+  | "panel-terminal";
+
+/** The interface regions a font can be set for on their own. */
+export type InterfaceRegion = "sidebar" | "header" | "chat" | "composer" | "panel";
+export const INTERFACE_REGIONS: readonly InterfaceRegion[] = ["sidebar", "header", "chat", "composer", "panel"];
+
+export const REGION_FONT_KEYS: Record<InterfaceRegion, FontKey> = {
+  sidebar: "sidebarFont",
+  header: "headerFont",
+  chat: "chatFont",
+  composer: "composerFont",
+  panel: "panelFont",
+};
+
+/** Attribute the Preview puts on its samples so they get the same rules as the real areas. */
+export const REGION_ATTRIBUTE = "data-tiger-typography-region";
+
+/**
+ * Where each interface region lives in bb's DOM (checked against bb 0.50.1;
+ * see docs/references.md). Each list ends with the Preview's own marker.
+ * Code (`.font-mono`, `--diffs-font-family`) and terminals (`--font-terminal`)
+ * set their own families, so an area font never reaches them.
+ */
+export const REGION_SELECTORS: Record<InterfaceRegion, string> = {
+  sidebar: `[data-sidebar="panel"], [${REGION_ATTRIBUTE}="sidebar"]`,
+  header: `header.\\@container\\/page-header, [data-thread-header-rows], [${REGION_ATTRIBUTE}="header"]`,
+  chat: `[data-timeline-row-list="top-level"], [${REGION_ATTRIBUTE}="chat"]`,
+  composer: `[data-promptbox-shell], form[data-promptbox], [${REGION_ATTRIBUTE}="composer"]`,
+  panel: `aside[data-surface-tone="sidebar"], [${REGION_ATTRIBUTE}="panel"]`,
+};
+
 const round = (value: number) => Number(value.toFixed(5));
 
 /**
@@ -188,6 +266,13 @@ export function buildTypographyCss(
 
   const terminalFamily = familyList(settings.terminalFont, "monospace");
   if (terminalFamily) root.push(`--font-terminal:${terminalFamily}`);
+
+  // An area's font: re-declare the token for descendants that use
+  // `font-sans`, and the family itself for text that only inherits.
+  for (const region of INTERFACE_REGIONS) {
+    const family = familyList(settings[REGION_FONT_KEYS[region]], "sans-serif");
+    if (family) rules.push(`${REGION_SELECTORS[region]}{--font-sans:${family}!important;font-family:${family}!important}`);
+  }
 
   // Interface size: scale every text token by the same ratio so headings,
   // labels and chrome keep their proportions relative to the body size.
@@ -228,21 +313,25 @@ export function buildTypographyCss(
 }
 
 // ---------------------------------------------------------------------------
-// Roles: what the editor lets the user change, and where each change lands.
+// Roles and targets: what the editor lets the user change, and where it lands.
 // ---------------------------------------------------------------------------
 
 export type RoleId = "ui" | "code" | "terminal";
+export type TargetId = "all" | InterfaceRegion;
 
-/** Regions of bb's layout, drawn by the editor's app map. */
-export type Region =
-  | "sidebar"
-  | "header"
-  | "chat"
-  | "chat-code"
-  | "composer"
-  | "panel"
-  | "panel-code"
-  | "panel-terminal";
+/** One thing a font can be chosen for: a whole role, or one interface area. */
+export interface Target {
+  id: TargetId;
+  /** Short name for chips and the map caption. */
+  title: string;
+  /** The picker's label. */
+  label: string;
+  fontKey: FontKey;
+  /** Layout regions highlighted on the app map. */
+  regions: readonly Region[];
+  /** What this target reaches, in one sentence. */
+  note: string;
+}
 
 export interface Role {
   id: RoleId;
@@ -264,7 +353,60 @@ export interface Role {
   sizeNote: string;
   /** Sample text drawn in the chosen font. */
   specimen: string;
+  /** Areas that can take their own font; the first is the whole role. */
+  targets: readonly Target[];
 }
+
+export const INTERFACE_TARGETS: readonly Target[] = [
+  {
+    id: "all",
+    title: "Whole interface",
+    label: "Interface font",
+    fontKey: "uiFont",
+    regions: ["sidebar", "header", "chat", "composer", "panel"],
+    note: "The base for every area, and the only font menus, dialogs and settings use.",
+  },
+  {
+    id: "sidebar",
+    title: "Sidebar",
+    label: "Sidebar font",
+    fontKey: "sidebarFont",
+    regions: ["sidebar"],
+    note: "The thread list, sections, navigation and the sidebar footer.",
+  },
+  {
+    id: "header",
+    title: "Thread header",
+    label: "Thread header font",
+    fontKey: "headerFont",
+    regions: ["header"],
+    note: "The title bar above a thread or page, and plugin rows under it.",
+  },
+  {
+    id: "chat",
+    title: "Chat",
+    label: "Chat font",
+    fontKey: "chatFont",
+    regions: ["chat"],
+    note: "Messages, tool rows and markdown in the thread. Code keeps the code font.",
+  },
+  {
+    id: "composer",
+    title: "Composer",
+    label: "Composer font",
+    fontKey: "composerFont",
+    regions: ["composer"],
+    note: "The prompt box and its controls, on threads and the new-thread screen.",
+  },
+  {
+    id: "panel",
+    title: "Panel",
+    label: "Panel font",
+    fontKey: "panelFont",
+    regions: ["panel"],
+    note: "The right panel: tabs, file preview chrome and plugin tabs. Code and terminals keep their fonts.",
+  },
+];
 
 export const ROLES: readonly Role[] = [
   {
@@ -275,11 +417,12 @@ export const ROLES: readonly Role[] = [
     token: "--font-sans",
     generic: "sans-serif",
     preferMonospace: false,
-    summary: "Everything that is not code: the sidebar, chat text, the composer, menus and settings.",
+    summary: "Everything that is not code. Set one font for all of it, or pick an area on the map to give it its own.",
     affects: ["Sidebar and navigation", "Thread header and menus", "Chat messages", "Composer", "Settings and dialogs"],
     regions: ["sidebar", "header", "chat", "composer", "panel"],
-    sizeNote: "Base text size. bb's desktop default is 13 px; every other text size scales with it.",
+    sizeNote: "Base text size for the whole interface. bb's desktop default is 13 px; every other text size scales with it.",
     specimen: "Sphinx of black quartz, judge my vow. 0123456789",
+    targets: INTERFACE_TARGETS,
   },
   {
     id: "code",
@@ -294,6 +437,16 @@ export const ROLES: readonly Role[] = [
     regions: ["chat-code", "panel-code"],
     sizeNote: "Size of inline code, code blocks and the source and diff viewers. bb's viewers default to 12 px.",
     specimen: "const ratio = width / height; // => != <= Il1| O0o",
+    targets: [
+      {
+        id: "all",
+        title: "Code",
+        label: "Code font",
+        fontKey: "codeFont",
+        regions: ["chat-code", "panel-code"],
+        note: "Inline code and code blocks in chat, file previews, diffs and file paths.",
+      },
+    ],
   },
   {
     id: "terminal",
@@ -308,6 +461,16 @@ export const ROLES: readonly Role[] = [
     regions: ["panel-terminal"],
     sizeNote: "Terminals read the font when they open, so reopen a terminal tab after saving. bb sets the terminal size (12 px); it is not CSS.",
     specimen: "❯ git status  ✔ main  ~/coding › ls -la  ▸ 0123456789",
+    targets: [
+      {
+        id: "all",
+        title: "Terminal",
+        label: "Terminal font",
+        fontKey: "terminalFont",
+        regions: ["panel-terminal"],
+        note: "Every integrated terminal tab.",
+      },
+    ],
   },
 ];
 
@@ -315,4 +478,19 @@ export function roleById(id: RoleId): Role {
   const role = ROLES.find((candidate) => candidate.id === id);
   if (role === undefined) throw new Error(`Unknown role ${id}`);
   return role;
+}
+
+/** Every font key a role owns: the role's own plus one per area. */
+export function roleFontKeys(role: Role): FontKey[] {
+  return role.targets.map((target) => target.fontKey);
+}
+
+/** The family a target shows: its own, else the role's, else "" (the theme's). */
+export function effectiveFamily(settings: Typography, role: Role, target: Target): string {
+  return settings[target.fontKey] || settings[role.fontKey];
+}
+
+/** Interface areas with a font of their own. */
+export function customizedRegions(settings: Typography): InterfaceRegion[] {
+  return INTERFACE_REGIONS.filter((region) => settings[REGION_FONT_KEYS[region]] !== "");
 }

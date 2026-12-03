@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_TYPOGRAPHY,
+  FONT_KEYS,
+  INTERFACE_REGIONS,
+  INTERFACE_TARGETS,
+  REGION_FONT_KEYS,
+  REGION_SELECTORS,
   ROLES,
+  TYPOGRAPHY_KEYS,
   buildTypographyCss,
+  customizedRegions,
+  effectiveFamily,
+  roleFontKeys,
   familyList,
   isEmptyTypography,
   isValidFamily,
@@ -66,14 +75,33 @@ describe("normalizeTypography", () => {
   });
 });
 
-describe("ROLES", () => {
-  it("covers every font key once and names where each applies", () => {
+describe("ROLES and targets", () => {
+  it("covers every font key once across roles and areas, and names where each applies", () => {
     expect(ROLES.map((role) => role.fontKey)).toEqual(["uiFont", "codeFont", "terminalFont"]);
     expect(ROLES.map((role) => role.sizeKey)).toEqual(["uiSize", "codeSize", null]);
+    expect(ROLES.flatMap(roleFontKeys).sort()).toEqual([...FONT_KEYS].sort());
+    expect(TYPOGRAPHY_KEYS).toHaveLength(FONT_KEYS.length + 2);
     for (const role of ROLES) {
       expect(role.affects.length).toBeGreaterThan(0);
       expect(role.regions.length).toBeGreaterThan(0);
+      expect(role.targets[0]?.id).toBe("all");
+      expect(role.targets[0]?.fontKey).toBe(role.fontKey);
     }
+  });
+  it("breaks the interface into one target per area, each with a selector", () => {
+    expect(INTERFACE_TARGETS.map((target) => target.id)).toEqual(["all", ...INTERFACE_REGIONS]);
+    for (const region of INTERFACE_REGIONS) {
+      expect(REGION_SELECTORS[region]).toContain(`[data-tiger-typography-region="${region}"]`);
+      expect(INTERFACE_TARGETS.find((target) => target.id === region)?.fontKey).toBe(REGION_FONT_KEYS[region]);
+    }
+  });
+  it("resolves an area to its own font, then the interface font", () => {
+    const ui = ROLES[0]!;
+    const sidebar = INTERFACE_TARGETS.find((target) => target.id === "sidebar")!;
+    const settings = { ...EMPTY_TYPOGRAPHY, uiFont: "Inter", chatFont: "Geist" };
+    expect(effectiveFamily(settings, ui, sidebar)).toBe("Inter");
+    expect(effectiveFamily(settings, ui, INTERFACE_TARGETS.find((target) => target.id === "chat")!)).toBe("Geist");
+    expect(customizedRegions(settings)).toEqual(["chat"]);
   });
 });
 
@@ -119,6 +147,17 @@ describe("buildTypographyCss", () => {
   it("leaves sizes alone when the theme base token is unknown or the size is invalid", () => {
     expect(buildTypographyCss(t({ uiSize: 14 }))).toBe("");
     expect(buildTypographyCss(t({ uiSize: 99 }), THEME)).toBe("");
+  });
+
+  it("gives an area its own font by re-declaring the token and the family on its container", () => {
+    const css = buildTypographyCss(t({ uiFont: "Inter", sidebarFont: "Geist", composerFont: "system-ui" }));
+    expect(css.split("\n")).toEqual([
+      ':root{--font-sans:"Inter", sans-serif!important}',
+      `${REGION_SELECTORS.sidebar}{--font-sans:"Geist", sans-serif!important;font-family:"Geist", sans-serif!important}`,
+      `${REGION_SELECTORS.composer}{--font-sans:system-ui!important;font-family:system-ui!important}`,
+    ]);
+    expect(REGION_SELECTORS.sidebar).toContain('[data-sidebar="panel"]');
+    expect(REGION_SELECTORS.chat).toContain('[data-timeline-row-list="top-level"]');
   });
 
   it("sizes code in chat and in the source and diff viewers", () => {

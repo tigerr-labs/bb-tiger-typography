@@ -28,10 +28,11 @@ describe("rpc", () => {
     const stored = await harness.behavior.callRpc("typography_set", {
       ...EMPTY_TYPOGRAPHY,
       uiFont: " Inter Display ",
+      sidebarFont: "Geist",
       codeFont: '"Berkeley Mono", Menlo, monospace',
       uiSize: 14,
     });
-    expect(stored).toEqual({ ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", codeFont: '"Berkeley Mono", Menlo, monospace', uiSize: 14 });
+    expect(stored).toEqual({ ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", sidebarFont: "Geist", codeFont: '"Berkeley Mono", Menlo, monospace', uiSize: 14 });
     await expect(harness.behavior.callRpc("typography_get", null)).resolves.toEqual(stored);
     expect(harness.inspection.realtimeSignals.map((signal) => signal.channel)).toEqual([TYPOGRAPHY_CHANNEL]);
     expect(harness.inspection.realtimeSignals[0]?.payload).toEqual(stored);
@@ -64,6 +65,11 @@ describe("cli", () => {
 
     const size = await run(["set", "uiSize", "14", "--json"]);
     expect(JSON.parse(size.stdout ?? "")).toMatchObject({ codeFont: "JetBrains Mono", uiSize: 14 });
+
+    const area = await run(["set", "chatFont", "Atkinson Hyperlegible"]);
+    expect(area.exitCode).toBe(0);
+    expect(area.stdout).toMatch(/^Chat font\s+Atkinson Hyperlegible$/m);
+    expect(area.stdout).toMatch(/^Sidebar font\s+\(theme\)$/m);
 
     expect((await run(["set", "uiSize", "99"])).exitCode).toBe(1);
     expect((await run(["set", "uiFont", "x}body{"])).stderr).toBe(FAMILY_MESSAGE);

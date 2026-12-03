@@ -1,8 +1,10 @@
-// The editor: one tab per role (Interface, Code, Terminal). Each tab has the
-// font picker, a size control where bb exposes one, a map of the window with
-// the affected regions lit, the list of what changes, and a specimen. Edits
-// go to the shared draft, which the overlay applies to this window at once;
-// Save writes them to the server, Discard reverts.
+// The editor: one tab per role (Interface, Code, Terminal). The Interface
+// tab breaks down into targets: the whole interface, or one area (sidebar,
+// thread header, chat, composer, panel), chosen from a chip row or by
+// clicking the area on the window map. Each target has its own font picker;
+// the size control belongs to the whole interface. Edits go to the shared
+// draft, which the overlay applies to this window at once; Save writes them
+// to the server, Discard reverts.
 import { useEffect, useMemo, useState } from "react";
 import { experimental_usePluginId, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
@@ -30,12 +32,18 @@ import {
   EMPTY_TYPOGRAPHY,
   ROLES,
   SIZE_LIMITS,
+  customizedRegions,
+  effectiveFamily,
+  familyList,
   isEmptyTypography,
   normalizeTypography,
+  roleFontKeys,
   toPx,
   typographyEquals,
   type Role,
   type RoleId,
+  type Target,
+  type TargetId,
   type Typography,
 } from "../typography";
 import { AppMap } from "./app-map";
@@ -144,6 +152,48 @@ function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
   );
 }
 
+interface TargetChipsProps {
+  role: Role;
+  current: Typography;
+  selected: TargetId;
+  onSelect(target: TargetId): void;
+}
+
+/** The breakdown of a role into areas, as a radio row. Mirrors the map. */
+function TargetChips({ role, current, selected, onSelect }: TargetChipsProps) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium leading-none text-foreground">Where</p>
+      <div role="radiogroup" aria-label={`${role.title} areas`} className="flex flex-wrap gap-1.5">
+        {role.targets.map((target) => {
+          const own = current[target.fontKey];
+          const checked = target.id === selected;
+          return (
+            <button
+              key={target.id}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              onClick={() => onSelect(target.id)}
+              className={cn(
+                "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+                checked ? "border-primary bg-primary/15 text-foreground" : "border-border bg-background text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {target.title}
+              {own ? (
+                <span className="max-w-28 truncate text-[11px] text-muted-foreground" style={{ fontFamily: familyList(own, role.generic) ?? undefined }}>
+                  {own}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 interface RolePanelProps {
   role: Role;
   pluginId: string;
@@ -153,6 +203,11 @@ interface RolePanelProps {
 }
 
 function RolePanel({ role, pluginId, current, installed, onChange }: RolePanelProps) {
+  const [targetId, setTargetId] = useState<TargetId>("all");
+  const target: Target = role.targets.find((candidate) => candidate.id === targetId) ?? role.targets[0]!;
+  const isArea = target.id !== "all";
+  const breakdown = role.targets.length > 1;
+
   const themeFamily = useMemo(() => firstFamily(themeValue(role.token, pluginId)), [role.token, pluginId]);
   const themePx = useMemo(() => {
     if (role.sizeKey !== "uiSize" || typeof document === "undefined") return role.sizeKey === "codeSize" ? 12 : null;
@@ -160,42 +215,58 @@ function RolePanel({ role, pluginId, current, installed, onChange }: RolePanelPr
     const px = toPx(themeValue(BASE_TEXT_TOKEN, pluginId), rootPx);
     return px === null ? null : Math.round(px * 10) / 10;
   }, [role.sizeKey, pluginId]);
-  const specimenStyle = { fontFamily: `var(${role.token})` } as const;
+
+  // An area inherits the role's font; the role inherits the theme's.
+  const inheritLabel = isArea ? role.targets[0]!.label : "Theme default";
+  const inheritFamily = isArea ? current[role.fontKey] || themeFamily : themeFamily;
+  const specimenFamily = familyList(effectiveFamily(current, role, target), role.generic) ?? `var(${role.token})`;
+  const customized = new Set(customizedRegions(current));
 
   return (
     <div className="grid gap-5 md:grid-cols-2">
       <div className="space-y-5">
         <p className="text-sm text-muted-foreground">{role.summary}</p>
+        {breakdown ? <TargetChips role={role} current={current} selected={target.id} onSelect={setTargetId} /> : null}
         <FontPicker
           role={role}
-          value={current[role.fontKey]}
-          themeFamily={themeFamily}
+          label={target.label}
+          value={current[target.fontKey]}
+          inheritLabel={inheritLabel}
+          inheritFamily={inheritFamily}
           installed={installed}
-          onChange={(value) => onChange({ [role.fontKey]: value })}
+          onChange={(value) => onChange({ [target.fontKey]: value })}
         />
-        {role.sizeKey ? (
+        {breakdown ? <p className="text-xs text-muted-foreground">{target.note}</p> : null}
+        {role.sizeKey && !isArea ? (
           <SizeControl role={role} value={current[role.sizeKey]} themePx={themePx} onChange={(value) => onChange({ [role.sizeKey as string]: value })} />
         ) : (
-          <p className="text-xs text-muted-foreground">{role.sizeNote}</p>
+          <p className="text-xs text-muted-foreground">{isArea ? "Text size is set once, for the whole interface." : role.sizeNote}</p>
         )}
       </div>
       <div className="space-y-3">
-        <AppMap regions={role.regions} roleTitle={role.title} />
-        <div className="flex flex-wrap gap-1.5" aria-label={`What the ${role.title.toLowerCase()} font changes`}>
-          {role.affects.map((item) => (
-            <Badge key={item} variant="secondary">
+        <AppMap
+          regions={target.regions}
+          title={target.title}
+          selection={breakdown ? { selected: target.id, customized, onSelect: setTargetId } : undefined}
+        />
+        <div className="flex flex-wrap gap-1.5" aria-label={`What the ${target.title.toLowerCase()} font changes`}>
+          {(isArea ? [target.note] : role.affects).map((item) => (
+            <Badge key={item} variant="secondary" className="max-w-full whitespace-normal">
               {item}
             </Badge>
           ))}
         </div>
         <div className="rounded-md border border-border bg-background px-3 py-2">
-          <p className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">Specimen</p>
+          <p className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{target.title} specimen</p>
           {role.id === "ui" ? (
-            <p className="text-sm leading-relaxed text-foreground" style={specimenStyle}>
+            <p className="text-sm leading-relaxed text-foreground" style={{ fontFamily: specimenFamily }}>
               {role.specimen}
             </p>
           ) : (
-            <pre className={cn("overflow-x-auto whitespace-pre-wrap text-foreground", role.id === "code" && "font-mono text-sm")} style={role.id === "terminal" ? { ...specimenStyle, fontSize: 12, lineHeight: "18px" } : specimenStyle}>
+            <pre
+              className={cn("overflow-x-auto whitespace-pre-wrap text-foreground", role.id === "code" && "text-sm")}
+              style={role.id === "terminal" ? { fontFamily: specimenFamily, fontSize: 12, lineHeight: "18px" } : { fontFamily: specimenFamily }}
+            >
               {role.specimen}
             </pre>
           )}
@@ -237,8 +308,8 @@ export function TypographySettings() {
   const [access, setAccess] = useState<FontAccessState>(() => fontAccessState());
   const [scanning, setScanning] = useState(false);
 
-  // The overlay normally loaded the saved values already; cover a settings
-  // page opened before it answered.
+  // The overlay normally loaded the saved values already; cover a page
+  // opened before it answered.
   useEffect(() => {
     if (saved !== null) return;
     rpc.call("typography_get").then(
@@ -300,6 +371,8 @@ export function TypographySettings() {
   };
 
   const copy = accessCopy(access, catalog);
+  const isCustomized = (item: Role) =>
+    roleFontKeys(item).some((key) => current[key] !== "") || (item.sizeKey !== null && current[item.sizeKey] !== null);
 
   return (
     <div className="space-y-5">
@@ -308,9 +381,7 @@ export function TypographySettings() {
           {ROLES.map((item) => (
             <TabsTrigger key={item.id} value={item.id}>
               {item.title}
-              {current[item.fontKey] || (item.sizeKey && current[item.sizeKey] !== null) ? (
-                <span aria-label="customized" className="ml-1.5 inline-block size-1.5 rounded-full bg-primary" />
-              ) : null}
+              {isCustomized(item) ? <span aria-label="customized" className="ml-1.5 inline-block size-1.5 rounded-full bg-primary" /> : null}
             </TabsTrigger>
           ))}
         </TabsList>
