@@ -19,6 +19,23 @@
     "terminal-font",
     "appearance"
   ],
+  "files": [
+    "dist",
+    "assets",
+    "screenshots",
+    "skills",
+    "PLUGIN_OVERVIEW.md",
+    "server.ts",
+    "app.tsx",
+    "typography.ts",
+    "fonts.ts",
+    "store.ts",
+    "components",
+    "lib",
+    "hooks",
+    "tsconfig.json",
+    "components.json"
+  ],
   "engines": {
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.157"

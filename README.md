@@ -45,11 +45,19 @@ From the BB Community marketplace once it is listed, or straight from this
 repository:
 
 ```sh
+bb plugin install npm:bb-plugin-tiger-typography@^0.1.0
+# or, straight from this repository (bb builds it on install):
 bb plugin install git:https://github.com/tigerr-labs/bb-tiger-typography.git@^0.1.0
 ```
 
-bb builds the plugin on install and `bb plugin update` follows later
-`v0.x` tags. Then click **Typography** in the left navigation.
+`bb plugin update` follows later releases in the range. Then click
+**Typography** in the left navigation.
+
+To publish a release: bump `version`, run `npm run check` and
+`bb plugin build`, confirm the tarball with `npm pack --dry-run
+--ignore-scripts` (it must contain `dist/`, `assets/`, `screenshots/` and
+`PLUGIN_OVERVIEW.md`; the `files` list in package.json guarantees that),
+then `npm publish --ignore-scripts --otp=<code>`.
 
 ## Develop
 

@@ -292,3 +292,12 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
    --add-topic bb-plugin`), tag `v0.1.0` and push the tag, then read the
    verdict at https://getbb.app/marketplace/v1/index/v1/report.json.
    `bb plugin publish --check` is not in bb 0.50.1.
+   npm route (chosen 2026-12-03, account `rev0lts`, name
+   `bb-plugin-tiger-typography` free): npm requires 2FA or a granular token
+   with "bypass 2FA" to publish. Without a `files` list npm fell back to
+   `.gitignore` and dropped `dist/`, which bb needs from an npm package
+   (`dist/app.js` + `app.meta.json`), so `files` now whitelists dist, the
+   listing assets, the skill and the sources. Always `bb plugin build` then
+   `npm pack --dry-run --ignore-scripts` before `npm publish`. When both an
+   npm package and a GitHub tag exist and `repository` names the repo, the
+   marketplace lists the npm one.
