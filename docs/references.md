@@ -276,5 +276,19 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
 4. Optional `bb.themes` entry pairing a palette with a type scale.
 5. CI: copy Fonts' `.github/workflows/ci.yml`; add `bb-app` to
    `devDependencies` so `bb plugin build` runs without a local bb.
-6. Marketplace submission (`bb-global-skills:submit-a-plugin` skill;
-   category Themes & Appearance).
+6. Marketplace listing. The BB Community marketplace self-publishes since
+   late 2026 (https://getbb.app/marketplace/publish): no pull request, and the
+   bundled `submit-a-plugin` skill's PR flow is retired. Everything the
+   listing shows is read from the newest `vX.Y.Z` tag: `bb.name`,
+   `bb.description`, `bb.branding.icon`, `keywords` (tags),
+   `bbMarketplace.category` + `screenshots` (relative, at least 1200 px
+   wide, at most 2 MiB, at most six), and `PLUGIN_OVERVIEW.md` (at most 4000
+   characters; no HTML, images or tables). All of that is in place as of
+   2026-12-03; the screenshots were captured through bb's browser automation
+   against the running app at
+   `http://127.0.0.1:38886/plugins/tiger-typography/typography` with the
+   thread list collapsed. Remaining: make the repo public, add the GitHub
+   topic `bb-plugin` (`gh repo edit tigerr-labs/bb-tiger-typography
+   --add-topic bb-plugin`), tag `v0.1.0` and push the tag, then read the
+   verdict at https://getbb.app/marketplace/v1/index/v1/report.json.
+   `bb plugin publish --check` is not in bb 0.50.1.

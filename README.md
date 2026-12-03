@@ -39,6 +39,18 @@ Plugin id: `tiger-typography`.
 - `docs/references.md` — how bb's typography works, the extension points, and
   the reference plugins this setup was modelled on.
 
+## Install
+
+From the BB Community marketplace once it is listed, or straight from this
+repository:
+
+```sh
+bb plugin install git:https://github.com/tigerr-labs/bb-tiger-typography.git@^0.1.0
+```
+
+bb builds the plugin on install and `bb plugin update` follows later
+`v0.x` tags. Then click **Typography** in the left navigation.
+
 ## Develop
 
 ```sh

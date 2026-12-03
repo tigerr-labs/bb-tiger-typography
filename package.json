@@ -2,6 +2,23 @@
   "name": "bb-plugin-tiger-typography",
   "version": "0.1.0",
   "type": "module",
+  "description": "A bb plugin that changes the interface, code and terminal typography independently of the color theme.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tigerr-labs/bb-tiger-typography.git"
+  },
+  "homepage": "https://github.com/tigerr-labs/bb-tiger-typography",
+  "keywords": [
+    "bb-plugin",
+    "typography",
+    "fonts",
+    "font-size",
+    "interface-font",
+    "code-font",
+    "terminal-font",
+    "appearance"
+  ],
   "engines": {
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.157"
@@ -17,6 +34,14 @@
     },
     "server": "./server.ts",
     "app": "./app.tsx"
+  },
+  "bbMarketplace": {
+    "category": "themes-and-appearance",
+    "screenshots": [
+      "./screenshots/editor.png",
+      "./screenshots/picker.png",
+      "./screenshots/preview.png"
+    ]
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.4.1",
@@ -60,14 +85,6 @@
     "vite": "8.3.8",
     "vitest": "4.1.12"
   },
-  "description": "A bb plugin that changes the interface, code and terminal typography independently of the color theme.",
-  "license": "MIT",
-  "keywords": [
-    "bb-plugin",
-    "typography",
-    "fonts",
-    "appearance"
-  ],
   "scripts": {
     "dev": "bb plugin dev .",
     "build": "bb plugin build .",
