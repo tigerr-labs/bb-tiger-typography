@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-tiger-typography",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "A bb plugin that changes the interface, code and terminal typography independently of the color theme.",
   "license": "MIT",
