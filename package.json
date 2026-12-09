@@ -1,6 +1,6 @@
 {
-  "name": "bb-plugin-tiger-typography-dev",
-  "version": "0.1.0",
+  "name": "bb-plugin-tiger-typography",
+  "version": "0.2.0",
   "type": "module",
   "description": "A bb plugin that changes the interface, code and terminal typography independently of the color theme.",
   "license": "MIT",
@@ -41,8 +41,8 @@
     "bbPluginSdk": ">=0.6.157"
   },
   "bb": {
-    "name": "Tiger Typography (dev)",
-    "description": "Local development copy. Set bb's interface, code and terminal fonts and text sizes on top of any color theme.",
+    "name": "Tiger Typography",
+    "description": "Set bb's interface, code and terminal fonts and text sizes on top of any color theme.",
     "branding": {
       "icon": "./assets/icon.svg",
       "experimental_icons": {
@@ -50,8 +50,7 @@
       }
     },
     "server": "./server.ts",
-    "app": "./app.tsx",
-    "skills": []
+    "app": "./app.tsx"
   },
   "bbMarketplace": {
     "category": "themes-and-appearance",
@@ -113,11 +112,5 @@
     "types:check": "bb plugin types --check",
     "check": "node scripts/dev-name.mjs check && npm run typecheck && npm test && npm run build",
     "prepublishOnly": "node scripts/dev-name.mjs check"
-  },
-  "private": true,
-  "bbDevOriginal": {
-    "name": "bb-plugin-tiger-typography",
-    "bbName": "Tiger Typography",
-    "bbDescription": "Set bb's interface, code and terminal fonts and text sizes on top of any color theme."
   }
 }
