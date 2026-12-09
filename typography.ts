@@ -22,6 +22,12 @@ export interface Typography {
   chatFont: string;
   composerFont: string;
   panelFont: string;
+  /** Per-area base text sizes in px; null inherits `uiSize`. */
+  sidebarSize: number | null;
+  headerSize: number | null;
+  chatSize: number | null;
+  composerSize: number | null;
+  panelSize: number | null;
   /** Code font family (`--font-mono`). Empty keeps the theme font. */
   codeFont: string;
   /** Terminal font family (`--font-terminal`). Empty keeps the theme font. */
@@ -42,7 +48,7 @@ export const FONT_KEYS = [
   "codeFont",
   "terminalFont",
 ] as const;
-export const SIZE_KEYS = ["uiSize", "codeSize"] as const;
+export const SIZE_KEYS = ["uiSize", "sidebarSize", "headerSize", "chatSize", "composerSize", "panelSize", "codeSize"] as const;
 export type FontKey = (typeof FONT_KEYS)[number];
 export type SizeKey = (typeof SIZE_KEYS)[number];
 export type TypographyKey = FontKey | SizeKey;
@@ -51,10 +57,15 @@ export const TYPOGRAPHY_KEYS: readonly TypographyKey[] = [
   "uiFont",
   "uiSize",
   "sidebarFont",
+  "sidebarSize",
   "headerFont",
+  "headerSize",
   "chatFont",
+  "chatSize",
   "composerFont",
+  "composerSize",
   "panelFont",
+  "panelSize",
   "codeFont",
   "codeSize",
   "terminalFont",
@@ -70,6 +81,11 @@ export const EMPTY_TYPOGRAPHY: Typography = {
   codeFont: "",
   terminalFont: "",
   uiSize: null,
+  sidebarSize: null,
+  headerSize: null,
+  chatSize: null,
+  composerSize: null,
+  panelSize: null,
   codeSize: null,
 };
 
@@ -115,10 +131,14 @@ export const TEXT_TOKENS = [
 ] as const;
 export const BASE_TEXT_TOKEN = "--text-sm";
 
+/** Sidebar row heights are rem-based layout tokens that must follow the sidebar's text size. */
+export const SIDEBAR_ROW_TOKENS = ["--bb-sidebar-row-height", "--bb-sidebar-row-height-coarse"] as const;
+
 /** Every token the frontend reads from the live theme before building CSS. */
 export const THEME_TOKENS: readonly string[] = [
   ...TEXT_TOKENS,
   ...TEXT_TOKENS.map((token) => `${token}--line-height`),
+  ...SIDEBAR_ROW_TOKENS,
 ];
 
 /** Narrow touch viewports, where bb bumps its text tokens back up (theme.css). */
@@ -243,6 +263,14 @@ export const REGION_FONT_KEYS: Record<InterfaceRegion, FontKey> = {
   panel: "panelFont",
 };
 
+export const REGION_SIZE_KEYS: Record<InterfaceRegion, SizeKey> = {
+  sidebar: "sidebarSize",
+  header: "headerSize",
+  chat: "chatSize",
+  composer: "composerSize",
+  panel: "panelSize",
+};
+
 /** Attribute the Preview puts on its samples so they get the same rules as the real areas. */
 export const REGION_ATTRIBUTE = "data-tiger-typography-region";
 
@@ -261,6 +289,32 @@ export const REGION_SELECTORS: Record<InterfaceRegion, string> = {
 };
 
 const round = (value: number) => Number(value.toFixed(5));
+
+/**
+ * The text-size declarations for one scale against the theme's tokens: every
+ * `--text-*` token, and the px/rem line heights that go with them (unitless
+ * ones already follow the font size). Returns [] when the scale is 1.
+ */
+function scaledTextTokens(scale: number, tokens: Record<string, string>, rootPx: number): string[] {
+  if (scale === 1) return [];
+  const declarations: string[] = [];
+  for (const token of TEXT_TOKENS) {
+    const value = tokens[token];
+    if (value) declarations.push(`${token}:calc(${value} * ${scale})`);
+    const lineHeight = tokens[`${token}--line-height`];
+    if (lineHeight && toPx(lineHeight, rootPx) !== null) {
+      declarations.push(`${token}--line-height:calc(${lineHeight} * ${scale})`);
+    }
+  }
+  return declarations;
+}
+
+/** A size setting as a ratio of the theme's base text size, or null when either is unknown. */
+function scaleFor(size: number | null, tokens: Record<string, string>, rootPx: number): number | null {
+  const basePx = toPx(tokens[BASE_TEXT_TOKEN], rootPx);
+  if (size === null || !isValidSize(size) || !basePx) return null;
+  return round(size / basePx);
+}
 
 /**
  * Build the stylesheet for a Typography.
@@ -289,35 +343,43 @@ export function buildTypographyCss(
   const terminalFamily = familyList(settings.terminalFont, "monospace");
   if (terminalFamily) root.push(`--font-terminal:${terminalFamily}`);
 
-  // An area's font: re-declare the token for descendants that use
-  // `font-sans`, and the family itself for text that only inherits.
-  for (const region of INTERFACE_REGIONS) {
-    const family = familyList(settings[REGION_FONT_KEYS[region]], "sans-serif");
-    if (family) rules.push(`${REGION_SELECTORS[region]}{--font-sans:${family}!important;font-family:${family}!important}`);
-  }
-
   // Interface size: scale every text token by the same ratio so headings,
   // labels and chrome keep their proportions relative to the body size.
-  const uiSize = settings.uiSize;
-  const basePx = toPx(tokens[BASE_TEXT_TOKEN], rootPx);
-  if (uiSize !== null && isValidSize(uiSize) && basePx) {
-    const scale = round(uiSize / basePx);
-    if (scale !== 1) {
-      for (const token of TEXT_TOKENS) {
-        const value = tokens[token];
-        if (value) root.push(`${token}:calc(${value} * ${scale})`);
-        // Unitless line heights already follow the font size; px/rem ones must scale too.
-        const lineHeight = tokens[`${token}--line-height`];
-        if (lineHeight && toPx(lineHeight, rootPx) !== null) {
-          root.push(`${token}--line-height:calc(${lineHeight} * ${scale})`);
+  const uiScale = scaleFor(settings.uiSize, tokens, rootPx);
+  if (uiScale !== null) {
+    root.push(...scaledTextTokens(uiScale, tokens, rootPx));
+    // On phones bb sizes inputs and the composer with --text-base; iOS zooms
+    // into any focused field under 16px, so never shrink below 1rem there.
+    const base = tokens["--text-base"];
+    if (uiScale < 1 && base) {
+      rules.push(`@media ${COARSE_QUERY}{:root{--text-base:max(1rem, calc(${base} * ${uiScale}))!important}}`);
+    }
+  }
+
+  // An area's font and size: re-declare the tokens on the area's container
+  // (descendants inherit custom properties, so every text-* utility inside
+  // follows), plus the family itself for text that only inherits. An area
+  // size is absolute, against the theme's base, so it wins over uiSize there.
+  for (const region of INTERFACE_REGIONS) {
+    const selector = REGION_SELECTORS[region];
+    const declarations: string[] = [];
+    const family = familyList(settings[REGION_FONT_KEYS[region]], "sans-serif");
+    if (family) declarations.push(`--font-sans:${family}`, `font-family:${family}`);
+    const scale = scaleFor(settings[REGION_SIZE_KEYS[region]], tokens, rootPx);
+    if (scale !== null) {
+      declarations.push(...scaledTextTokens(scale, tokens, rootPx));
+      if (region === "sidebar") {
+        // Rows are sized by rem tokens, not by text; keep them proportional.
+        for (const token of SIDEBAR_ROW_TOKENS) {
+          if (tokens[token]) declarations.push(`${token}:calc(${tokens[token]} * ${scale})`);
         }
       }
-      // On phones bb sizes inputs and the composer with --text-base; iOS zooms
-      // into any focused field under 16px, so never shrink below 1rem there.
-      const base = tokens["--text-base"];
-      if (scale < 1 && base) {
-        rules.push(`@media ${COARSE_QUERY}{:root{--text-base:max(1rem, calc(${base} * ${scale}))!important}}`);
-      }
+    }
+    if (declarations.length === 0) continue;
+    rules.push(`${selector}{${declarations.map((item) => `${item}!important`).join(";")}}`);
+    const base = tokens["--text-base"];
+    if (scale !== null && scale < 1 && base) {
+      rules.push(`@media ${COARSE_QUERY}{${selector}{--text-base:max(1rem, calc(${base} * ${scale}))!important}}`);
     }
   }
 
@@ -349,6 +411,8 @@ export interface Target {
   /** The picker's label. */
   label: string;
   fontKey: FontKey;
+  /** The size this target owns, or null when bb sets the size (terminal). */
+  sizeKey: SizeKey | null;
   /** Layout regions highlighted on the app map. */
   regions: readonly Region[];
   /** What this target reaches, in one sentence. */
@@ -385,6 +449,7 @@ export const INTERFACE_TARGETS: readonly Target[] = [
     title: "Whole interface",
     label: "Interface font",
     fontKey: "uiFont",
+    sizeKey: "uiSize",
     regions: ["sidebar", "header", "chat", "composer", "panel"],
     note: "The base for every area, and the only font menus, dialogs and settings use.",
   },
@@ -393,6 +458,7 @@ export const INTERFACE_TARGETS: readonly Target[] = [
     title: "Sidebar",
     label: "Sidebar font",
     fontKey: "sidebarFont",
+    sizeKey: "sidebarSize",
     regions: ["sidebar"],
     note: "The thread list, sections, navigation and the sidebar footer.",
   },
@@ -401,6 +467,7 @@ export const INTERFACE_TARGETS: readonly Target[] = [
     title: "Thread header",
     label: "Thread header font",
     fontKey: "headerFont",
+    sizeKey: "headerSize",
     regions: ["header"],
     note: "The title bar above a thread or page, and plugin rows under it.",
   },
@@ -409,6 +476,7 @@ export const INTERFACE_TARGETS: readonly Target[] = [
     title: "Chat",
     label: "Chat font",
     fontKey: "chatFont",
+    sizeKey: "chatSize",
     regions: ["chat"],
     note: "Messages, tool rows and markdown in the thread. Code keeps the code font.",
   },
@@ -417,6 +485,7 @@ export const INTERFACE_TARGETS: readonly Target[] = [
     title: "Composer",
     label: "Composer font",
     fontKey: "composerFont",
+    sizeKey: "composerSize",
     regions: ["composer"],
     note: "The prompt box and its controls, on threads and the new-thread screen.",
   },
@@ -425,6 +494,7 @@ export const INTERFACE_TARGETS: readonly Target[] = [
     title: "Panel",
     label: "Panel font",
     fontKey: "panelFont",
+    sizeKey: "panelSize",
     regions: ["panel"],
     note: "The right panel: tabs, file preview chrome and plugin tabs. Code and terminals keep their fonts.",
   },
@@ -439,7 +509,7 @@ export const ROLES: readonly Role[] = [
     token: "--font-sans",
     generic: "sans-serif",
     preferMonospace: false,
-    summary: "Everything that is not code. Set one font for all of it, or pick an area on the map to give it its own.",
+    summary: "Everything that is not code. Set one font and size for all of it, or pick an area on the map to give it its own.",
     affects: ["Sidebar and navigation", "Thread header and menus", "Chat messages", "Composer", "Settings and dialogs"],
     regions: ["sidebar", "header", "chat", "composer", "panel"],
     sizeNote: "Base text size for the whole interface. bb's desktop default is 13 px; every other text size scales with it.",
@@ -465,6 +535,7 @@ export const ROLES: readonly Role[] = [
         title: "Code",
         label: "Code font",
         fontKey: "codeFont",
+        sizeKey: "codeSize",
         regions: ["chat-code", "panel-code"],
         note: "Inline code and code blocks in chat, file previews, diffs and file paths.",
       },
@@ -489,6 +560,7 @@ export const ROLES: readonly Role[] = [
         title: "Terminal",
         label: "Terminal font",
         fontKey: "terminalFont",
+        sizeKey: null,
         regions: ["panel-terminal"],
         note: "Every integrated terminal tab.",
       },
@@ -512,7 +584,16 @@ export function effectiveFamily(settings: Typography, role: Role, target: Target
   return settings[target.fontKey] || settings[role.fontKey];
 }
 
-/** Interface areas with a font of their own. */
+/** The size a target shows: its own, else the role's, else null (the theme's). */
+export function effectiveSize(settings: Typography, role: Role, target: Target): number | null {
+  const own = target.sizeKey === null ? null : settings[target.sizeKey];
+  if (own !== null) return own;
+  return role.sizeKey === null ? null : settings[role.sizeKey];
+}
+
+/** Interface areas with a font or size of their own. */
 export function customizedRegions(settings: Typography): InterfaceRegion[] {
-  return INTERFACE_REGIONS.filter((region) => settings[REGION_FONT_KEYS[region]] !== "");
+  return INTERFACE_REGIONS.filter(
+    (region) => settings[REGION_FONT_KEYS[region]] !== "" || settings[REGION_SIZE_KEYS[region]] !== null,
+  );
 }

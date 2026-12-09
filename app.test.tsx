@@ -176,9 +176,17 @@ describe("Typography page", () => {
     const input = slot.getByRole("combobox", { name: "Sidebar font" });
     expect((input as HTMLInputElement).placeholder).toBe("Interface font");
     expect(slot.getByText("Interface font · Inter Display")).toBeTruthy();
-    expect(slot.getByText("Text size is set once, for the whole interface.")).toBeTruthy();
     expect(within(map).getByRole("radio", { name: "Sidebar (affected)" }).getAttribute("aria-checked")).toBe("true");
     expect(within(map).getByRole("radio", { name: "Chat" }).getAttribute("aria-checked")).toBe("false");
+
+    // The area has its own size control, inheriting the interface size; a
+    // value marks the area on the map and the chip.
+    const sizeInput = slot.getByLabelText("Sidebar text size", { selector: "input" }) as HTMLInputElement;
+    expect(slot.getByText(/^Interface size/)).toBeTruthy();
+    fireEvent.change(sizeInput, { target: { value: "12" } });
+    fireEvent.blur(sizeInput);
+    expect(slot.getAllByText("12 px").length).toBeGreaterThan(0);
+    expect(within(map).getByRole("radio", { name: "Sidebar (affected), customized" })).toBeTruthy();
 
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Geist" } });
@@ -188,11 +196,11 @@ describe("Typography page", () => {
     expect(styleText()).toContain(':root{--font-sans:"Inter Display", sans-serif!important}');
     // The chip row and the map both mark the area as having its own font.
     expect(within(slot.getByRole("radiogroup", { name: "Interface areas" })).getByRole("radio", { name: /Sidebar/ }).textContent).toContain("Geist");
-    expect(within(map).getByRole("radio", { name: "Sidebar (affected), own font" })).toBeTruthy();
+    expect(within(map).getByRole("radio", { name: "Sidebar (affected), customized" })).toBeTruthy();
 
     fireEvent.click(slot.getByRole("button", { name: "Save" }));
     await slot.findByText("Saved");
-    expect(slot.inspection.rpcCalls.find((call) => call.method === "typography_set")?.input).toEqual({ ...SAVED, sidebarFont: "Geist" });
+    expect(slot.inspection.rpcCalls.find((call) => call.method === "typography_set")?.input).toEqual({ ...SAVED, sidebarFont: "Geist", sidebarSize: 12 });
     slot.lifecycle.unmount();
     styles.lifecycle.unmount();
   });

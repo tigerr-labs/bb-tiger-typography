@@ -189,10 +189,19 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
   the whole interface plus sidebar, thread header, chat, composer and panel.
   The chip row and the window map are the same radio group; a dot marks
   areas with their own font. An area inherits the interface font when empty
-  (the picker says "Interface font · <family>"), and text size stays one
-  value for the whole interface because it is token-driven, not container-
-  driven. Code and Terminal keep a single target; the map is not selectable
-  there.
+  (the picker says "Interface font · <family>"). Code and Terminal keep a
+  single target; the map is not selectable there.
+- **Per-area size.** Each area target also owns a size (`sidebarSize` …).
+  The rule re-declares every `--text-*` token (and px/rem line heights) on
+  the area's container, scaled against the theme's base `--text-sm`, so the
+  value is absolute in px and wins over `uiSize` inside that area; descendants
+  inherit the custom properties, so every `text-*` utility follows. Text with
+  no size utility keeps inheriting the body size, same as `uiSize`. The
+  sidebar also scales `--bb-sidebar-row-height(-coarse)`, the rem tokens its
+  rows are sized by, so rows grow with their text; header rows and the
+  composer keep bb's fixed chrome heights, so very large sizes there can
+  clip. The coarse-pointer 16 px guard applies per area when shrinking. Code
+  in an area keeps `codeSize`; terminals keep bb's 12 px.
 - **Dev identity.** One plugin id installs once, and the id is the package
   name minus `bb-plugin-`. `scripts/dev-name.mjs on|off|check` renames the
   checkout to `bb-plugin-tiger-typography-dev` (id `tiger-typography-dev`)
@@ -275,9 +284,9 @@ https://getbb.app/marketplace/v2/marketplace.json (`.plugins[].source.git.url`).
 
 1. Line height, bold weight and OpenType features per role (port from
    Typography's `css.ts`).
-1. Per-area text size (would need per-container `--text-*` overrides and a
-   check that bb's virtualized lists tolerate it), and a Code breakdown
-   (chat code vs panel code) on the same target model.
+1. A Code breakdown (chat code vs panel code) on the same target model, and
+   scaling bb's fixed chrome row heights (`--bb-app-chrome-row-height`) when
+   a header or composer size is set.
 2. Font previews drawn with the real family in the picker already work for
    installed fonts; add a "sample sentence" setting and weight/style previews
    like Fonts' `PreviewSelect`.

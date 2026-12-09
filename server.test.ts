@@ -29,10 +29,11 @@ describe("rpc", () => {
       ...EMPTY_TYPOGRAPHY,
       uiFont: " Inter Display ",
       sidebarFont: "Geist",
+      sidebarSize: 12,
       codeFont: '"Berkeley Mono", Menlo, monospace',
       uiSize: 14,
     });
-    expect(stored).toEqual({ ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", sidebarFont: "Geist", codeFont: '"Berkeley Mono", Menlo, monospace', uiSize: 14 });
+    expect(stored).toEqual({ ...EMPTY_TYPOGRAPHY, uiFont: "Inter Display", sidebarFont: "Geist", sidebarSize: 12, codeFont: '"Berkeley Mono", Menlo, monospace', uiSize: 14 });
     await expect(harness.behavior.callRpc("typography_get", null)).resolves.toEqual(stored);
     expect(harness.inspection.realtimeSignals.map((signal) => signal.channel)).toEqual([TYPOGRAPHY_CHANNEL]);
     expect(harness.inspection.realtimeSignals[0]?.payload).toEqual(stored);
@@ -46,6 +47,9 @@ describe("rpc", () => {
       issues: expect.arrayContaining([expect.objectContaining({ message: FAMILY_MESSAGE })]),
     });
     await expect(harness.behavior.callRpc("typography_set", { ...EMPTY_TYPOGRAPHY, codeSize: 40 })).rejects.toMatchObject({
+      issues: expect.arrayContaining([expect.objectContaining({ message: SIZE_MESSAGE })]),
+    });
+    await expect(harness.behavior.callRpc("typography_set", { ...EMPTY_TYPOGRAPHY, chatSize: 7 })).rejects.toMatchObject({
       issues: expect.arrayContaining([expect.objectContaining({ message: SIZE_MESSAGE })]),
     });
     await expect(harness.behavior.callRpc("typography_get", null)).resolves.toEqual(EMPTY_TYPOGRAPHY);
@@ -76,6 +80,11 @@ describe("cli", () => {
     expect(area.exitCode).toBe(0);
     expect(area.stdout).toMatch(/^Chat font\s+Atkinson Hyperlegible$/m);
     expect(area.stdout).toMatch(/^Sidebar font\s+\(theme\)$/m);
+
+    const areaSize = await run(["set", "chatSize", "15"]);
+    expect(areaSize.exitCode).toBe(0);
+    expect(areaSize.stdout).toMatch(/^Chat size\s+15 px$/m);
+    expect((await run(["set", "panelSize", "40"])).stderr).toBe(SIZE_MESSAGE);
 
     expect((await run(["set", "uiSize", "99"])).exitCode).toBe(1);
     expect((await run(["set", "uiFont", "x}body{"])).stderr).toBe(FAMILY_MESSAGE);

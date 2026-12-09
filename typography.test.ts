@@ -6,11 +6,13 @@ import {
   INTERFACE_TARGETS,
   REGION_FONT_KEYS,
   REGION_SELECTORS,
+  REGION_SIZE_KEYS,
   ROLES,
   TYPOGRAPHY_KEYS,
   buildTypographyCss,
   customizedRegions,
   effectiveFamily,
+  effectiveSize,
   isDevPluginId,
   pluginIdFromPackageName,
   roleFontKeys,
@@ -95,7 +97,7 @@ describe("ROLES and targets", () => {
     expect(ROLES.map((role) => role.fontKey)).toEqual(["uiFont", "codeFont", "terminalFont"]);
     expect(ROLES.map((role) => role.sizeKey)).toEqual(["uiSize", "codeSize", null]);
     expect(ROLES.flatMap(roleFontKeys).sort()).toEqual([...FONT_KEYS].sort());
-    expect(TYPOGRAPHY_KEYS).toHaveLength(FONT_KEYS.length + 2);
+    expect(TYPOGRAPHY_KEYS).toHaveLength(FONT_KEYS.length + 7);
     for (const role of ROLES) {
       expect(role.affects.length).toBeGreaterThan(0);
       expect(role.regions.length).toBeGreaterThan(0);
@@ -108,7 +110,9 @@ describe("ROLES and targets", () => {
     for (const region of INTERFACE_REGIONS) {
       expect(REGION_SELECTORS[region]).toContain(`[data-tiger-typography-region="${region}"]`);
       expect(INTERFACE_TARGETS.find((target) => target.id === region)?.fontKey).toBe(REGION_FONT_KEYS[region]);
+      expect(INTERFACE_TARGETS.find((target) => target.id === region)?.sizeKey).toBe(REGION_SIZE_KEYS[region]);
     }
+    expect(ROLES.find((role) => role.id === "terminal")?.targets[0]?.sizeKey).toBeNull();
   });
   it("resolves an area to its own font, then the interface font", () => {
     const ui = ROLES[0]!;
@@ -117,6 +121,16 @@ describe("ROLES and targets", () => {
     expect(effectiveFamily(settings, ui, sidebar)).toBe("Inter");
     expect(effectiveFamily(settings, ui, INTERFACE_TARGETS.find((target) => target.id === "chat")!)).toBe("Geist");
     expect(customizedRegions(settings)).toEqual(["chat"]);
+  });
+  it("resolves an area's size to its own, then the interface size, and counts it as customized", () => {
+    const ui = ROLES[0]!;
+    const sidebar = INTERFACE_TARGETS.find((target) => target.id === "sidebar")!;
+    const chat = INTERFACE_TARGETS.find((target) => target.id === "chat")!;
+    const settings = { ...EMPTY_TYPOGRAPHY, uiSize: 14, sidebarSize: 12 };
+    expect(effectiveSize(settings, ui, sidebar)).toBe(12);
+    expect(effectiveSize(settings, ui, chat)).toBe(14);
+    expect(effectiveSize(EMPTY_TYPOGRAPHY, ui, chat)).toBeNull();
+    expect(customizedRegions(settings)).toEqual(["sidebar"]);
   });
 });
 
@@ -162,6 +176,30 @@ describe("buildTypographyCss", () => {
   it("leaves sizes alone when the theme base token is unknown or the size is invalid", () => {
     expect(buildTypographyCss(t({ uiSize: 14 }))).toBe("");
     expect(buildTypographyCss(t({ uiSize: 99 }), THEME)).toBe("");
+  });
+
+  it("gives an area its own size by re-declaring the text tokens on its container, absolute against the theme", () => {
+    // uiSize 14.3 scales :root by 1.1; the sidebar at 11.7 px is 0.9 of the theme's 13 px, not of 14.3.
+    const css = buildTypographyCss(t({ uiSize: 14.3, sidebarSize: 11.7, chatSize: 13 }), { ...THEME, "--bb-sidebar-row-height": "1.75rem", "--bb-sidebar-row-height-coarse": "2.5rem" }, 16);
+    const lines = css.split("\n");
+    expect(lines[0]).toContain("--text-sm:calc(0.8125rem * 1.1)!important");
+    const sidebar = lines.find((line) => line.startsWith(REGION_SELECTORS.sidebar))!;
+    expect(sidebar).toContain("--text-sm:calc(0.8125rem * 0.9)!important");
+    expect(sidebar).toContain("--text-base--line-height:calc(1.375rem * 0.9)!important");
+    expect(sidebar).toContain("--bb-sidebar-row-height:calc(1.75rem * 0.9)!important");
+    expect(sidebar).toContain("--bb-sidebar-row-height-coarse:calc(2.5rem * 0.9)!important");
+    expect(sidebar).not.toContain("font-family");
+    // Shrinking an area keeps its inputs at 16px on phones.
+    expect(css).toContain(`@media (max-width: 767px) and (pointer: coarse){${REGION_SELECTORS.sidebar}{--text-base:max(1rem, calc(0.9375rem * 0.9))!important}}`);
+    // A size equal to the theme's base writes nothing for that area.
+    expect(css).not.toContain(REGION_SELECTORS.chat);
+  });
+
+  it("combines an area's font and size in one rule", () => {
+    const css = buildTypographyCss(t({ composerFont: "Geist", composerSize: 15.6 }), THEME, 16);
+    expect(css).toBe(
+      `${REGION_SELECTORS.composer}{--font-sans:"Geist", sans-serif!important;font-family:"Geist", sans-serif!important;--text-2xs:calc(0.625rem * 1.2)!important;--text-2xs--line-height:calc(0.875rem * 1.2)!important;--text-xs:calc(.75rem * 1.2)!important;--text-sm:calc(0.8125rem * 1.2)!important;--text-base:calc(0.9375rem * 1.2)!important;--text-base--line-height:calc(1.375rem * 1.2)!important}`,
+    );
   });
 
   it("gives an area its own font by re-declaring the token and the family on its container", () => {

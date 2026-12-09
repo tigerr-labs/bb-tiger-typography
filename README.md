@@ -9,7 +9,7 @@ Plugin id: `tiger-typography`.
 
 - `package.json` — the plugin manifest (`bb.*`), SDK pin, scripts.
 - `typography.ts` — the pure model shared by both sides: the `Typography`
-  record (a font per role plus one per interface area), validation,
+  record (a font and size per role plus one per interface area), validation,
   `buildTypographyCss()`, `ROLES` and their `targets` (what each font
   reaches), and `REGION_SELECTORS` (where each area lives in bb's DOM).
   Unit-tested without bb.
@@ -80,6 +80,7 @@ bb tiger-typography set uiFont "Inter Display"
 bb tiger-typography set codeFont "Berkeley Mono"
 bb tiger-typography set uiSize 14
 bb tiger-typography set sidebarFont "Geist"     # one area; headerFont, chatFont, composerFont, panelFont too
+bb tiger-typography set chatSize 15             # one area's size; sidebarSize, headerSize, composerSize, panelSize too
 bb tiger-typography unset uiSize
 ```
 

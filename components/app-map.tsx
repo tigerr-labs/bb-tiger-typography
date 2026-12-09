@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export interface MapSelection {
   /** The selected target; "all" lights every interface area. */
   selected: TargetId;
-  /** Areas that have a font of their own, marked with a dot. */
+  /** Areas that have a font or size of their own, marked with a dot. */
   customized: ReadonlySet<InterfaceRegion>;
   onSelect(target: TargetId): void;
 }
@@ -45,7 +45,7 @@ function Zone({ id, label, active, selection, className, children }: ZoneProps) 
       role={selectable ? "radio" : undefined}
       aria-checked={selectable ? checked : undefined}
       tabIndex={selectable ? 0 : undefined}
-      aria-label={`${label}${lit ? " (affected)" : ""}${custom ? ", own font" : ""}`}
+      aria-label={`${label}${lit ? " (affected)" : ""}${custom ? ", customized" : ""}`}
       onClick={selectable ? choose : undefined}
       onKeyDown={selectable ? onKeyDown : undefined}
       className={cn(

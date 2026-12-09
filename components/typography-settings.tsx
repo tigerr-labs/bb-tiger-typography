@@ -1,8 +1,9 @@
 // The editor: one tab per role (Interface, Code, Terminal). The Interface
 // tab breaks down into targets: the whole interface, or one area (sidebar,
 // thread header, chat, composer, panel), chosen from a chip row or by
-// clicking the area on the window map. Each target has its own font picker;
-// the size control belongs to the whole interface. Edits go to the shared
+// clicking the area on the window map. Each target has its own font picker
+// and, where bb sizes text through CSS, its own size control; an area
+// inherits the interface value until it gets one. Edits go to the shared
 // draft, which the overlay applies to this window at once; Save writes them
 // to the server, Discard reverts.
 import { useEffect, useMemo, useState } from "react";
@@ -34,6 +35,7 @@ import {
   SIZE_LIMITS,
   customizedRegions,
   effectiveFamily,
+  effectiveSize,
   familyList,
   isEmptyTypography,
   normalizeTypography,
@@ -82,14 +84,19 @@ function firstFamily(list: string): string {
 }
 
 interface SizeControlProps {
-  role: Role;
+  id: string;
+  label: string;
   value: number | null;
-  themePx: number | null;
+  /** What an empty value means here: "Theme default" or "Interface size". */
+  inheritLabel: string;
+  /** The size an empty value resolves to, when known. */
+  inheritPx: number | null;
+  note: string;
   onChange(value: number | null): void;
 }
 
-function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
-  const fallback = themePx ?? 13;
+function SizeControl({ id, label, value, inheritLabel, inheritPx, note, onChange }: SizeControlProps) {
+  const fallback = inheritPx ?? 13;
   const shown = value ?? fallback;
   const [text, setText] = useState(String(shown));
   useEffect(() => {
@@ -108,14 +115,14 @@ function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={`${role.id}-size`}>{role.title} text size</Label>
+        <Label htmlFor={`${id}-size`}>{label}</Label>
         <span className="text-xs text-muted-foreground">
-          {value === null ? `Theme default${themePx ? ` · ${themePx} px` : ""}` : `${value} px`}
+          {value === null ? `${inheritLabel}${inheritPx ? ` · ${inheritPx} px` : ""}` : `${value} px`}
         </span>
       </div>
       <div className="flex items-center gap-3">
         <Slider
-          aria-label={`${role.title} text size`}
+          aria-label={label}
           min={SIZE_LIMITS.min}
           max={SIZE_LIMITS.max}
           step={SIZE_LIMITS.step}
@@ -127,7 +134,7 @@ function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
         />
         <div className="flex items-center gap-1">
           <Input
-            id={`${role.id}-size`}
+            id={`${id}-size`}
             type="number"
             inputMode="decimal"
             min={SIZE_LIMITS.min}
@@ -144,10 +151,10 @@ function SizeControl({ role, value, themePx, onChange }: SizeControlProps) {
           <span className="text-xs text-muted-foreground">px</span>
         </div>
         <Button type="button" variant="ghost" size="sm" disabled={value === null} onClick={() => onChange(null)}>
-          Theme
+          {inheritLabel === "Theme default" ? "Theme" : "Inherit"}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{role.sizeNote}</p>
+      <p className="text-xs text-muted-foreground">{note}</p>
     </div>
   );
 }
@@ -167,6 +174,7 @@ function TargetChips({ role, current, selected, onSelect }: TargetChipsProps) {
       <div role="radiogroup" aria-label={`${role.title} areas`} className="flex flex-wrap gap-1.5">
         {role.targets.map((target) => {
           const own = current[target.fontKey];
+          const ownSize = target.sizeKey === null ? null : current[target.sizeKey];
           const checked = target.id === selected;
           return (
             <button
@@ -186,6 +194,7 @@ function TargetChips({ role, current, selected, onSelect }: TargetChipsProps) {
                   {own}
                 </span>
               ) : null}
+              {ownSize !== null ? <span className="text-[11px] tabular-nums text-muted-foreground">{ownSize} px</span> : null}
             </button>
           );
         })}
@@ -216,11 +225,17 @@ function RolePanel({ role, pluginId, current, installed, onChange }: RolePanelPr
     return px === null ? null : Math.round(px * 10) / 10;
   }, [role.sizeKey, pluginId]);
 
-  // An area inherits the role's font; the role inherits the theme's.
+  // An area inherits the role's font and size; the role inherits the theme's.
   const inheritLabel = isArea ? role.targets[0]!.label : "Theme default";
   const inheritFamily = isArea ? current[role.fontKey] || themeFamily : themeFamily;
+  const inheritSizeLabel = isArea ? "Interface size" : "Theme default";
+  const inheritPx = isArea && role.sizeKey !== null ? (current[role.sizeKey] ?? themePx) : themePx;
   const specimenFamily = familyList(effectiveFamily(current, role, target), role.generic) ?? `var(${role.token})`;
+  const specimenSize = effectiveSize(current, role, target);
   const customized = new Set(customizedRegions(current));
+  const sizeNote = isArea
+    ? `Base text size for the ${target.title.toLowerCase()} only; its labels and headings scale with it. Empty follows the interface size.`
+    : role.sizeNote;
 
   return (
     <div className="grid gap-5 md:grid-cols-2">
@@ -237,10 +252,18 @@ function RolePanel({ role, pluginId, current, installed, onChange }: RolePanelPr
           onChange={(value) => onChange({ [target.fontKey]: value })}
         />
         {breakdown ? <p className="text-xs text-muted-foreground">{target.note}</p> : null}
-        {role.sizeKey && !isArea ? (
-          <SizeControl role={role} value={current[role.sizeKey]} themePx={themePx} onChange={(value) => onChange({ [role.sizeKey as string]: value })} />
+        {target.sizeKey !== null ? (
+          <SizeControl
+            id={`${role.id}-${target.id}`}
+            label={`${target.title} text size`}
+            value={current[target.sizeKey]}
+            inheritLabel={inheritSizeLabel}
+            inheritPx={inheritPx}
+            note={sizeNote}
+            onChange={(value) => onChange({ [target.sizeKey as string]: value })}
+          />
         ) : (
-          <p className="text-xs text-muted-foreground">{isArea ? "Text size is set once, for the whole interface." : role.sizeNote}</p>
+          <p className="text-xs text-muted-foreground">{role.sizeNote}</p>
         )}
       </div>
       <div className="space-y-3">
@@ -259,7 +282,7 @@ function RolePanel({ role, pluginId, current, installed, onChange }: RolePanelPr
         <div className="rounded-md border border-border bg-background px-3 py-2">
           <p className="mb-1 text-[11px] uppercase tracking-wide text-muted-foreground">{target.title} specimen</p>
           {role.id === "ui" ? (
-            <p className="text-sm leading-relaxed text-foreground" style={{ fontFamily: specimenFamily }}>
+            <p className="leading-relaxed text-foreground" style={{ fontFamily: specimenFamily, fontSize: specimenSize === null ? "var(--text-sm)" : `${specimenSize}px` }}>
               {role.specimen}
             </p>
           ) : (

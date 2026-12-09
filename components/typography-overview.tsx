@@ -36,7 +36,7 @@ export function TypographyOverview() {
               <dd className="text-foreground">
                 <span style={saved?.[role.fontKey] ? { fontFamily: `var(${role.token})` } : undefined}>{font}</span>
                 {size !== null ? <span className="text-muted-foreground"> · {size} px</span> : null}
-                {areas > 0 ? <span className="text-muted-foreground"> · {areas} {areas === 1 ? "area" : "areas"} with their own font</span> : null}
+                {areas > 0 ? <span className="text-muted-foreground"> · {areas} {areas === 1 ? "area" : "areas"} with their own font or size</span> : null}
               </dd>
             </div>
           );

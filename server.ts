@@ -39,6 +39,11 @@ export const typographySchema = z.object({
   codeFont: family,
   terminalFont: family,
   uiSize: size,
+  sidebarSize: size,
+  headerSize: size,
+  chatSize: size,
+  composerSize: size,
+  panelSize: size,
   codeSize: size,
 });
 
@@ -55,10 +60,15 @@ const LABELS: Record<TypographyKey, string> = {
   uiFont: "Interface font",
   uiSize: "Interface size",
   sidebarFont: "Sidebar font",
+  sidebarSize: "Sidebar size",
   headerFont: "Thread header font",
+  headerSize: "Thread header size",
   chatFont: "Chat font",
+  chatSize: "Chat size",
   composerFont: "Composer font",
+  composerSize: "Composer size",
   panelFont: "Panel font",
+  panelSize: "Panel size",
   codeFont: "Code font",
   codeSize: "Code size",
   terminalFont: "Terminal font",
@@ -75,7 +85,7 @@ function usageFor(command: string): string {
     "",
     `Keys: ${TYPOGRAPHY_KEYS.join(", ")}`,
     "Fonts take a family name or a CSS family list; sizes are px, 8 to 32.",
-    "Area fonts (sidebar, header, chat, composer, panel) inherit uiFont when empty.",
+    "Area fonts and sizes (sidebar, header, chat, composer, panel) inherit uiFont and uiSize when empty.",
   ].join("\n");
 }
 
