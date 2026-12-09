@@ -6,12 +6,13 @@
 //
 //   node scripts/dev-name.mjs on      bb-plugin-tiger-typography-dev → id tiger-typography-dev
 //   node scripts/dev-name.mjs off     back to bb-plugin-tiger-typography
-//   node scripts/dev-name.mjs check   exit 1 while the dev identity is on (used by `npm run check` and prepublishOnly)
+//   node scripts/dev-name.mjs check   exit 1 while the dev identity is on, or while dist/ was built for
+//                                     another id or version (used by `npm run check` and prepublishOnly)
 //
 // `on` keeps the original fields under `bbDevOriginal` and `off` restores
 // them, so the file comes back byte for byte. The dev copy declares no skills
 // (the published plugin's skill would be injected twice) and is private.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -72,6 +73,21 @@ switch (mode) {
       process.exit(1);
     }
     console.log(`Identity: ${manifest.name} (id ${pluginId(manifest.name)}).`);
+    // A stale dist/ (built under the dev identity, or before a version bump)
+    // ships bundles bb rejects: managed installs compare each *.meta.json's
+    // pluginId and pluginVersion with the manifest. 0.2.0 went out that way.
+    const id = pluginId(manifest.name);
+    const distDir = join(dirname(file), "dist");
+    for (const name of ["server.meta.json", "app.meta.json"]) {
+      const path = join(distDir, name);
+      if (!existsSync(path)) continue;
+      const meta = JSON.parse(readFileSync(path, "utf8"));
+      if (meta.pluginId !== id || meta.pluginVersion !== manifest.version) {
+        console.error(`dist/${name} was built for ${meta.pluginId}@${meta.pluginVersion}, but package.json is ${id}@${manifest.version}. Run \`bb plugin build\` before publishing.`);
+        process.exit(1);
+      }
+    }
+    if (existsSync(join(distDir, "app.meta.json"))) console.log(`dist/ matches ${id}@${manifest.version}.`);
     break;
   }
   default:

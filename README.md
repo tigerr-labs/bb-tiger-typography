@@ -53,11 +53,13 @@ bb plugin install git:https://github.com/tigerr-labs/bb-tiger-typography.git@^0.
 `bb plugin update` follows later releases in the range. Then click
 **Typography** in the left navigation.
 
-To publish a release: bump `version`, run `npm run check` and
-`bb plugin build`, confirm the tarball with `npm pack --dry-run
---ignore-scripts` (it must contain `dist/`, `assets/`, `screenshots/` and
-`PLUGIN_OVERVIEW.md`; the `files` list in package.json guarantees that),
-then `npm publish --ignore-scripts --otp=<code>`.
+To publish a release: bump `version`, commit and tag, then run a plain
+`npm publish`. Its `prepublishOnly` hook runs `npm run check`, which refuses
+the dev identity, typechecks, tests, rebuilds `dist/`, and verifies that the
+bundles' `*.meta.json` carry this package's id and version. Never pass
+`--ignore-scripts`: it skips that hook, and 0.2.0 shipped stale bundles that
+way. `npm pack --dry-run` shows the tarball; it must contain `dist/`,
+`assets/`, `screenshots/` and `PLUGIN_OVERVIEW.md`.
 
 ## Develop
 

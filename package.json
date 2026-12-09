@@ -110,7 +110,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
     "types:check": "bb plugin types --check",
-    "check": "node scripts/dev-name.mjs check && npm run typecheck && npm test && npm run build",
-    "prepublishOnly": "node scripts/dev-name.mjs check"
+    "check": "node scripts/dev-name.mjs check && npm run typecheck && npm test && npm run build && node scripts/dev-name.mjs check",
+    "prepublishOnly": "npm run check"
   }
 }
